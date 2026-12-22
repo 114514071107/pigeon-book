@@ -1,0 +1,21 @@
+{
+  "name": "pigeon-book",
+  "version": "1.0.0",
+  "description": "归羽鸽档 · 安卓和 Windows 离线信鸽档案",
+  "scripts": {
+    "test": "node check.cjs",
+    "build": "esbuild src/app.jsx --bundle --minify --outfile=dist/app.js"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "lucide-react": "^0.525.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "private": true
+}
