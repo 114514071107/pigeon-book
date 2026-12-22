@@ -1,6 +1,6 @@
 {
   "name": "pigeon-book",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "归羽鸽档 · 安卓和 Windows 离线信鸽档案",
   "scripts": {
     "test": "node src/archive.test.cjs && node check.cjs",
