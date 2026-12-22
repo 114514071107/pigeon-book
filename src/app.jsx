@@ -37,6 +37,7 @@ import {
   load,
   resize,
 } from "./archive";
+import { Restore } from "./Restore";
 import { pedigree } from "./pdf";
 import "./app.css";
 import "./book.css";
@@ -220,7 +221,13 @@ const LinkOptions = React.memo(function LinkOptions({ birds, omit }) {
       </option>
     ));
 });
-function App() {
+function App({ notice, onRestored }) {
+  const [message, setMessage] = useState(notice);
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(""), 5500);
+    return () => clearTimeout(timer);
+  }, [message]);
   const [book, update] = useState({ rows: [], rev: 0 }),
     [id, select] = useState(null),
     [tab, switchTab] = useState(0),
@@ -353,7 +360,9 @@ function App() {
     warn("");
   }
   window.goBack = () => {
-    if (zoom) enlarge("");
+    const restore = document.querySelector("dialog.restore[open]");
+    if (restore) restore.dispatchEvent(new Event("cancel"));
+    else if (zoom) enlarge("");
     else if (modal) close();
     else if (b) go(null);
     else return false;
@@ -372,7 +381,7 @@ function App() {
         deleted: rows.filter((x) => !kept.has(x.id)).map((x) => x.id),
         images,
       });
-      update({ rows: all, rev });
+      update({ rows: all, rev, undo: book.undo });
       open("");
       if (id !== target) {
         go(target);
@@ -553,6 +562,14 @@ function App() {
           </svg>
           归羽<span>信鸽档案簿</span>
           {!b && !!book.rev && (
+            <Restore
+              onRestored={onRestored}
+              current={birds.length}
+              rev={book.rev}
+              undo={book.undo}
+            />
+          )}
+          {!b && !!book.rev && (
             <button
               className="export-json"
               title="导出全部档案和照片，不受筛选条件影响"
@@ -573,6 +590,11 @@ function App() {
         </div>
       </header>
       <main>
+        {message && !err && book.rev > 0 && (
+          <p className="restored" role="status">
+            {message}
+          </p>
+        )}
         {!modal && err && <p role="alert">{err}</p>}
         {!b ? (
           <Directory
@@ -1105,4 +1127,18 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+// A new snapshot invalidates all selected IDs, memoized indexes and filters.
+function ArchiveRoot() {
+  const [snapshot, reset] = useState({ key: 0, notice: "" });
+  return (
+    <App
+      key={snapshot.key}
+      notice={snapshot.notice}
+      onRestored={(notice) => {
+        window.scrollTo(0, 0);
+        reset({ key: snapshot.key + 1, notice });
+      }}
+    />
+  );
+}
+createRoot(document.getElementById("root")).render(<ArchiveRoot />);

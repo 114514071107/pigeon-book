@@ -27,20 +27,58 @@ header div {
 main {
   padding-bottom: 42px;
 }
-header .export-json {
+header .import-json {
   margin-left: auto;
+}
+header .import-json,
+header .export-json {
   gap: 6px;
   color: var(--green);
   font-size: 14px;
   padding: 0 10px;
   white-space: nowrap;
 }
+header .import-json svg,
 header .export-json svg {
   width: 17px;
   margin: 0;
 }
-@media (max-width: 360px) {
+header .restore input[hidden] {
+  display: none;
+}
+.restored {
+  color: var(--green);
+  font-weight: 600;
+}
+header .restore {
+  margin: auto;
+  padding-top: 18px;
+  width: min(440px, 94vw);
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+header .restore p {
+  text-align: left;
+  margin: 12px 0;
+  line-height: 1.65;
+}
+header .restore footer {
+  gap: 10px;
+}
+@media (max-width: 510px) {
+  header .import-json,
+  header .export-json {
+    padding: 0 6px;
+  }
   header span {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  header .import-json svg,
+  header .export-json svg {
     display: none;
   }
 }

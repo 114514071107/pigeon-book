@@ -1,6 +1,7 @@
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import cn.guiyu.pigeonbook.ArchiveRules;
+import cn.guiyu.pigeonbook.Restore;
 import com.google.gson.*;
 import com.sun.net.httpserver.*;
 import java.net.*;
@@ -79,6 +80,15 @@ public class Server {
     String path = x.getRequestURI().getPath();
     try (var c = db();
         var st = c.createStatement()) {
+      Restore.Sql sql = new Restore.Sql() {
+        public void run(String query) throws SQLException { st.execute(query); }
+        public long number(String query) throws SQLException {
+          try (var result = st.executeQuery(query)) {
+            if (!result.next()) throw new IllegalArgumentException("导入会话已失效");
+            return result.getLong(1);
+          }
+        }
+      };
       if (x.getRequestMethod().equals("GET")) {
         if (path.equals("/api/export")) {
           exportJson(x, c);
@@ -115,7 +125,7 @@ public class Server {
           var r = st.executeQuery("SELECT doc FROM archive ORDER BY id");
           while (r.next()) rows.add(JsonParser.parseString(r.getString(1)));
         }
-        send(x, 200, Map.of("rev", rev, "rows", rows));
+        send(x, 200, Map.of("rev", rev, "rows", rows, "undo", Restore.available(sql)));
         return;
       }
       if (!path.equals("/api/archive")
@@ -136,7 +146,31 @@ public class Server {
         send(x, 409, "资料已更新，请刷新后重试");
         return;
       }
-      try (var put = c.prepareStatement("INSERT OR REPLACE INTO archive(id,doc) VALUES(?,?)");
+      String action = field(data, "restore");
+      if (!action.isEmpty()) {
+        boolean changed = Restore.prepare(sql, action, ref(data, "token"),
+            (int) ref(data, "count"), (int) ref(data, "photos"));
+        if ("append".equals(action)) {
+          try (var row = c.prepareStatement("INSERT INTO incoming_archive VALUES(?,?)");
+               var image = c.prepareStatement("INSERT INTO incoming_photos VALUES(?,?)")) {
+            for (var v : data.getAsJsonArray("rows")) {
+              row.setLong(1, v.getAsJsonObject().get("id").getAsLong());
+              row.setString(2, v.toString());
+              row.executeUpdate();
+            }
+            for (var e : data.getAsJsonObject("images").entrySet()) {
+              image.setString(1, e.getKey());
+              image.setString(2, e.getValue().getAsString());
+              image.executeUpdate();
+            }
+          }
+        }
+        if (!changed) {
+          c.commit();
+          send(x, 200, rev);
+          return;
+        }
+      } else try (var put = c.prepareStatement("INSERT OR REPLACE INTO archive(id,doc) VALUES(?,?)");
           var img =
               c.prepareStatement("INSERT OR REPLACE INTO photos(keyname,image) VALUES(?,?)")) {
         for (var v : data.getAsJsonArray("rows")) {

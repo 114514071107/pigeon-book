@@ -135,7 +135,9 @@ async function check() {
     ]);
     assert.match(file.suggestedFilename(), /^Guiyu-.*\.json$/);
     const backup = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
-    const snapshot = await (await page.request.get(url + "/api/archive")).json();
+    const snapshot = await (
+      await page.request.get(url + "/api/archive")
+    ).json();
     assert.equal(backup.formatVersion, 1);
     assert.equal(backup.rev, snapshot.rev);
     assert.deepEqual(backup.rows, snapshot.rows);
@@ -198,6 +200,64 @@ async function check() {
     await bird("A");
     await click("删除档案");
     await page.getByRole("heading", { name: /我的信鸽/ }).waitFor();
+    const restore = async (data) => {
+      await click("导入恢复");
+      await page.locator(".restore input").setInputFiles({
+        name: "Guiyu.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(data)),
+      });
+    };
+    const snapshotNow = async () =>
+      (await page.request.get(url + "/api/archive")).json();
+    const before = await snapshotNow();
+    for (const invalid of [
+      { ...backup, formatVersion: 999 },
+      { ...backup, images: {} },
+      { ...backup, rows: [], images: {} },
+      {
+        ...backup,
+        rows: backup.rows.map((x) =>
+          x.id === second.id ? { ...x, f: x.id } : x,
+        ),
+      },
+      {
+        ...backup,
+        rows: [...backup.rows, { ...second, id: second.id + 500000 }],
+      },
+    ]) {
+      await restore(invalid);
+      await page.getByRole("alert").waitFor();
+      await click("取消");
+      assert.deepEqual(await snapshotNow(), before);
+    }
+    await restore(backup);
+    await page.getByText("确认替换").waitFor();
+    await click("取消");
+    assert.deepEqual(await snapshotNow(), before);
+    await restore(backup);
+    await click("确认替换");
+    await page.getByText(/^已恢复 /).waitFor();
+    await page.reload();
+    await page.locator(".import-json").waitFor();
+    assert.deepEqual((await snapshotNow()).rows, backup.rows);
+    assert.equal(
+      await (await page.request.get(url + "/api/photo/" + key)).json(),
+      backup.images[key],
+    );
+    await click("导入恢复");
+    await click("撤销上次恢复");
+    await click("确认撤销");
+    await page.getByText("已撤销恢复").waitFor();
+    await page.locator(".import-json").waitFor();
+    assert.deepEqual((await snapshotNow()).rows, before.rows);
+    assert.equal(
+      await (await page.request.get(url + "/api/photo/" + key)).json(),
+      "",
+    );
+    console.log(
+      "PASS: rejected invalid backups, cancel, restore all rows/photos, undo after reload",
+    );
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

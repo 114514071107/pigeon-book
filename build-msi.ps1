@@ -11,7 +11,7 @@ if(Test-Path "$tools\candle.exe"){$env:Path="$tools;$env:Path"}
 if(!(Get-Command candle.exe -ErrorAction Ignore)){throw "WiX 3.14.1 missing"}
 Copy-Item portable/lib,portable/dist,portable/index.html,README.md,THIRD_PARTY.md,licenses -Destination $stage -Recurse
 "Manifest-Version: 1.0`r`nMain-Class: Server`r`nClass-Path: lib/gson-2.12.1.jar lib/sqlite-jdbc.jar`r`n" | Set-Content -Encoding ascii "$stage.mf"
-jar cfm "$stage/Guiyu.jar" "$stage.mf" -C portable Server.class -C portable cn
+jar cfm "$stage/Guiyu.jar" "$stage.mf" -C portable Server.class -C portable 'Server$1.class' -C portable cn
 if($LASTEXITCODE){throw 'JAR packaging failed'}
 $icon="$stage.ico"
 & "$PSScriptRoot/windows/icon.ps1" $icon

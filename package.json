@@ -1,6 +1,6 @@
 {
   "name": "pigeon-book",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "归羽鸽档 · 安卓和 Windows 离线信鸽档案",
   "scripts": {
     "test": "node src/archive.test.cjs && node check.cjs",
@@ -12,6 +12,7 @@
     "playwright-core": "^1.66.1"
   },
   "dependencies": {
+    "@streamparser/json": "0.0.26",
     "esbuild": "^0.28.2",
     "lucide-react": "^0.525.0",
     "prettier": "^3.10.3",

@@ -35,14 +35,15 @@ public class MainActivity extends Activity {
             pick = cb;
             android.content.Intent i =
                 new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
-            i.setType("image/*");
+            boolean json = java.util.Arrays.asList(params.getAcceptTypes()).contains("application/json");
+            i.setType(json ? "*/*" : "image/*");
             i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
             try {
               startActivityForResult(i, 41);
             } catch (Exception ex) {
               pick.onReceiveValue(null);
               pick = null;
-              toast("无法打开相册");
+              toast("无法打开文件选择器");
             }
             return true;
           }
@@ -180,6 +181,13 @@ public class MainActivity extends Activity {
     }
   }
 
+  final Restore.Sql sql = new Restore.Sql() {
+    public void run(String query) { db.execSQL(query); }
+    public long number(String query) {
+      return android.database.DatabaseUtils.longForQuery(db, query, null);
+    }
+  };
+
   public class Store {
     @JavascriptInterface
     public void exportJson() {
@@ -248,33 +256,60 @@ public class MainActivity extends Activity {
               }
             }
             return new JSONObject()
-                .put("data", new JSONObject().put("rev", rev).put("rows", rows))
+                .put("data", new JSONObject().put("rev", rev).put("rows", rows).put("undo", Restore.available(sql)))
                 .toString();
           }
           JSONObject change = new JSONObject(body);
           if (change.getInt("rev") != rev) return error("资料已更新，请重启后重试");
-          JSONArray rows = change.getJSONArray("rows");
-          for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.getJSONObject(i);
-            String doc = row.toString();
-            if (doc.getBytes("UTF-8").length > 1500000) return error("单鸽记录过多");
-            db.execSQL(
-                "INSERT OR REPLACE INTO archive(id,doc) VALUES(?,?)",
-                new Object[] {row.getLong("id"), doc});
-          }
-          JSONObject images = change.getJSONObject("images");
-          java.util.Iterator<String> keys = images.keys();
-          while (keys.hasNext()) {
-            String key = keys.next();
-            db.execSQL(
-                "INSERT OR REPLACE INTO photos(keyname,image) VALUES(?,?)",
-                new Object[] {key, images.getString(key)});
-          }
-          JSONArray deleted = change.getJSONArray("deleted");
-          for (int i = 0; i < deleted.length(); i++) {
-            String id = deleted.getString(i);
-            db.delete("archive", "id=?", new String[] {id});
-            db.delete("photos", "keyname LIKE ?", new String[] {id + "/%"});
+          String action = change.optString("restore");
+          if (!action.isEmpty()) {
+            boolean changed = Restore.prepare(sql, action, change.optLong("token"),
+                change.optInt("count"), change.optInt("photos"));
+            if ("append".equals(action)) {
+              JSONArray list = change.getJSONArray("rows");
+              for (int i = 0; i < list.length(); i++) {
+                JSONObject row = list.getJSONObject(i);
+                String doc = row.toString();
+                if (doc.getBytes("UTF-8").length > 1500000) return error("单鸽记录过多");
+                db.execSQL("INSERT INTO incoming_archive VALUES(?,?)",
+                    new Object[] {row.getLong("id"), doc});
+              }
+              JSONObject images = change.getJSONObject("images");
+              java.util.Iterator<String> keys = images.keys();
+              while (keys.hasNext()) {
+                String key = keys.next();
+                db.execSQL("INSERT INTO incoming_photos VALUES(?,?)",
+                    new Object[] {key, images.getString(key)});
+              }
+            }
+            if (!changed) {
+              db.setTransactionSuccessful();
+              return new JSONObject().put("data", rev).toString();
+            }
+          } else {
+            JSONArray rows = change.getJSONArray("rows");
+            for (int i = 0; i < rows.length(); i++) {
+              JSONObject row = rows.getJSONObject(i);
+              String doc = row.toString();
+              if (doc.getBytes("UTF-8").length > 1500000) return error("单鸽记录过多");
+              db.execSQL(
+                  "INSERT OR REPLACE INTO archive(id,doc) VALUES(?,?)",
+                  new Object[] {row.getLong("id"), doc});
+            }
+            JSONObject images = change.getJSONObject("images");
+            java.util.Iterator<String> keys = images.keys();
+            while (keys.hasNext()) {
+              String key = keys.next();
+              db.execSQL(
+                  "INSERT OR REPLACE INTO photos(keyname,image) VALUES(?,?)",
+                  new Object[] {key, images.getString(key)});
+            }
+            JSONArray deleted = change.getJSONArray("deleted");
+            for (int i = 0; i < deleted.length(); i++) {
+              String id = deleted.getString(i);
+              db.delete("archive", "id=?", new String[] {id});
+              db.delete("photos", "keyname LIKE ?", new String[] {id + "/%"});
+            }
           }
           ArchiveRules rules = new ArchiveRules();
           try (Cursor cursor = db.rawQuery("SELECT id,doc FROM archive ORDER BY id", null)) {

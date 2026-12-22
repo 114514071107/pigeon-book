@@ -9,6 +9,7 @@
 | [React、React DOM](https://github.com/facebook/react) | 19.3.1 | 两端界面 | MIT |
 | [Scheduler](https://github.com/facebook/react/tree/main/packages/scheduler) | 0.28.0 | React 调度 | MIT |
 | [Lucide React](https://github.com/lucide-icons/lucide) | 0.525.0 | 界面图标，含 Feather 来源说明 | ISC，部分 MIT |
+| [@streamparser/json](https://github.com/juanjoDiaz/streamparser-json) | 0.0.26 | 分块读取 JSON 备份 | MIT，见 licenses/streamparser-json.txt |
 | [Gson](https://github.com/google/gson) | 2.12.1 | Windows JSON 处理 | Apache-2.0 |
 | [Xerial SQLite JDBC](https://github.com/xerial/sqlite-jdbc) | 3.50.3.0 | Windows 数据库驱动 | Apache-2.0，另附 Zentus 声明 |
 | [SQLite](https://www.sqlite.org/copyright.html) | 随驱动或 Android 系统提供 | 两端本地数据库 | 公有领域 |
