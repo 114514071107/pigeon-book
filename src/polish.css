@@ -847,10 +847,9 @@ header .restore {
     padding: 0;
   }
   .directory .row {
-    grid-template-columns: minmax(0, 2.6fr) 0.8fr 0.75fr 0.9fr minmax(
-        0,
-        1.3fr
-      ) minmax(72px, 0.8fr) 18px;
+    grid-template-columns:
+      minmax(0, 2.6fr) 0.8fr 0.75fr 0.9fr minmax(0, 1.3fr)
+      minmax(72px, 0.8fr) 18px;
   }
   .directory .location {
     overflow-wrap: anywhere;
@@ -1014,4 +1013,30 @@ header .restore {
       animation-duration: 210ms;
     }
   }
+}
+header .exchange .format,
+header .restore .format {
+  background: #e7f4f1;
+  color: #075d53;
+  justify-content: flex-start;
+  gap: 10px;
+  font-weight: 600;
+  padding: 11px 14px;
+  width: 100%;
+}
+header .restore .format svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+}
+header .exchange footer {
+  flex-wrap: wrap;
+}
+header .exchange footer button {
+  min-width: 0;
+  padding: 10px 12px;
+}
+header .restore button:focus-visible {
+  outline-color: var(--green);
 }

@@ -4,7 +4,8 @@ $tools="sdk/android-15"
 $jar="sdk/android-35/android.jar"
 function Assert-Build {if($LASTEXITCODE){throw 'Android build failed'}}
 foreach($d in 'assets','classes','out','dex'){New-Item -ItemType Directory -Force "android/$d" | Out-Null}
-Copy-Item index.html,dist/app.js,dist/app.css -Destination android/assets -Force
+Copy-Item LICENSE,THIRD_PARTY.md,index.html,dist/app.js,dist/app.css -Destination android/assets -Force
+Copy-Item licenses -Destination android/assets -Recurse -Force
 & "$tools/aapt2.exe" compile --dir android/res -o android/out/res.zip
 Assert-Build
 & "$tools/aapt2.exe" link -I $jar --manifest android/AndroidManifest.xml -A android/assets -o android/out/base.apk android/out/res.zip

@@ -170,7 +170,7 @@ async function stage(file, send, progress) {
   return { name: file.name, count: data.rows.length, birds, photos };
 }
 
-export function Restore({ rev, current, undo, onRestored }) {
+export function Restore({ onCsv, rev, current, undo, onRestored }) {
   const [open, setOpen] = useState(false);
   const input = useRef(),
     session = useRef();
@@ -276,6 +276,16 @@ export function Restore({ rev, current, undo, onRestored }) {
                 选择归羽导出的 JSON
                 文件，核对数量后再替换本机档案。建议先导出当前资料。
               </p>
+              <button
+                className="format"
+                onClick={() => {
+                  close();
+                  onCsv();
+                }}
+              >
+                CSV 批量导入
+              </button>
+              <p>从表格新增基本档案，保留现有资料。</p>
               {undo && (
                 <button
                   onClick={() => {

@@ -72,9 +72,8 @@ public class MainActivity extends Activity {
             pick = cb;
             android.content.Intent i =
                 new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
-            boolean json =
-                java.util.Arrays.asList(params.getAcceptTypes()).contains("application/json");
-            i.setType(json ? "*/*" : "image/*");
+            boolean image = java.util.Arrays.asList(params.getAcceptTypes()).contains("image/*");
+            i.setType(image ? "image/*" : "*/*");
             i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
             try {
               startActivityForResult(i, 41);
@@ -139,7 +138,7 @@ public class MainActivity extends Activity {
   }
 
   ValueCallback<android.net.Uri[]> pick;
-  volatile byte[] pending;
+  volatile byte[] pending, csvBytes;
 
   void toast(String text) {
     android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show();
@@ -190,6 +189,26 @@ public class MainActivity extends Activity {
               },
               "archive-export")
           .start();
+    }
+    if (code == 46) {
+      byte[] csv = csvBytes;
+      csvBytes = null;
+      if (result == RESULT_OK && data != null && csv != null) {
+        new Thread(
+                () -> {
+                  try {
+                    try (OutputStream out =
+                        getContentResolver().openOutputStream(data.getData(), "wt")) {
+                      out.write(csv);
+                    }
+                    runOnUiThread(() -> toast("CSV 文件已保存"));
+                  } catch (Exception e) {
+                    runOnUiThread(() -> toast("保存失败，请重新选择位置"));
+                  }
+                },
+                "csv-export")
+            .start();
+      }
     }
     if (code == 42) {
       byte[] bytes = pending;
@@ -295,6 +314,26 @@ public class MainActivity extends Activity {
             try {
               startActivityForResult(i, 43);
             } catch (Exception e) {
+              toast("无法打开保存位置");
+            }
+          });
+    }
+
+    @JavascriptInterface
+    public void csv(String content) {
+      csvBytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      runOnUiThread(
+          () -> {
+            android.content.Intent intent =
+                new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            intent.setType("text/csv");
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.putExtra(
+                android.content.Intent.EXTRA_TITLE, "Guiyu-" + java.time.LocalDate.now() + ".csv");
+            try {
+              startActivityForResult(intent, 46);
+            } catch (Exception e) {
+              csvBytes = null;
               toast("无法打开保存位置");
             }
           });

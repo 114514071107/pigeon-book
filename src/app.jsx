@@ -38,6 +38,7 @@ import {
   resize,
 } from "./archive";
 import { Safety } from "./Safety";
+import { Exchange } from "./Exchange";
 import { Restore } from "./Restore";
 import { pedigree } from "./pdf";
 import "./app.css";
@@ -573,30 +574,20 @@ function App({ notice, onRestored }) {
           </svg>
           归羽<span>信鸽档案簿</span>
           {!b && !!book.rev && (
-            <Restore
-              onRestored={onRestored}
-              current={birds.length}
+            <Exchange
+              rows={rows}
               rev={book.rev}
-              undo={book.undo}
+              onRestored={onRestored}
+              renderImport={(onCsv) => (
+                <Restore
+                  onCsv={onCsv}
+                  onRestored={onRestored}
+                  current={birds.length}
+                  rev={book.rev}
+                  undo={book.undo}
+                />
+              )}
             />
-          )}
-          {!b && !!book.rev && (
-            <button
-              className="export-json"
-              title="导出全部档案和照片，不受筛选条件影响"
-              onClick={() => {
-                if (window.PigeonStore) return window.PigeonStore.exportJson();
-                if (window.chrome?.webview)
-                  return window.chrome.webview.postMessage("export-json");
-                const link = document.createElement("a");
-                link.href = "/api/export";
-                link.download = "Guiyu-" + today() + ".json";
-                link.click();
-              }}
-            >
-              <Download size={17} aria-hidden="true" />
-              导出数据
-            </button>
           )}
         </div>
       </header>

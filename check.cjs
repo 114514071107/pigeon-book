@@ -135,9 +135,10 @@ async function check() {
     await page.reload();
     await click("筛选");
     await page.getByLabel("阶段").selectOption({ label: "幼鸽" });
+    await click("导出数据");
     const [file] = await Promise.all([
       page.waitForEvent("download"),
-      click("导出数据"),
+      click("JSON 完整备份"),
     ]);
     assert.match(file.suggestedFilename(), /^Guiyu-.*\.json$/);
     const backup = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
@@ -289,6 +290,50 @@ async function check() {
     console.log(
       "PASS: rejected invalid backups, cancel, restore all rows/photos, undo after reload",
     );
+    const csvImport = async (text) => {
+      await click("导入恢复");
+      await click("CSV 批量导入");
+      await page
+        .locator(".exchange input")
+        .setInputFiles({
+          name: "birds.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from(text),
+        });
+    };
+    const header = "标准环,昵称,类别,简介\r\n";
+    const testRow = seed + '-007,青云,留种,"一行,\n二行"\r\n';
+    await csvImport(header + testRow + "000,试验,无效,\r\n");
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByText("确认新增").count(), 0);
+    await click("取消");
+    assert.deepEqual((await snapshotNow()).rows, before.rows);
+    await csvImport(header + testRow + testRow);
+    await page.getByText(/可新增 1 羽 · 重复 1 条/).waitFor();
+    await click("确认新增");
+    await page.getByText(/^已新增/).waitFor();
+    await click("导出数据");
+    const [sheet] = await Promise.all([
+      page.waitForEvent("download"),
+      click("CSV 基本档案"),
+    ]);
+    assert.match(sheet.suggestedFilename(), /\.csv$/);
+    const contents = fs.readFileSync(await sheet.path(), "utf8");
+    assert.ok(
+      contents.startsWith("\ufeff") &&
+        contents.includes(seed + "-007") &&
+        contents.includes("一行,\n二行"),
+    );
+    await csvImport(contents);
+    await page.getByText(/可新增 0 羽 · 重复/).waitFor();
+    await click("取消");
+    await page
+      .locator("button.row")
+      .filter({ hasText: seed + "-007" })
+      .click();
+    await click("删除档案");
+    await page.locator(".safety").waitFor();
+    console.log("PASS: CSV preview, cancel, append and export");
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

@@ -42,10 +42,10 @@ internal sealed class GuiyuWindow : Form {
     }
     private bool exporting;
 
-    private async void ExportJson() {
+    private async void ExportData(string csv = null) {
         if (exporting) return;
         exporting = true;
-        string name = "Guiyu-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss") + ".json";
+        string name = "Guiyu-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss") + (csv == null ? ".json" : ".csv");
         string destination = null;
         bool triedLocal = false;
         try {
@@ -61,14 +61,17 @@ internal sealed class GuiyuWindow : Form {
                         destination = Path.Combine(downloads, name);
                     }
                     temp = Path.Combine(Path.GetDirectoryName(destination), Path.GetRandomFileName());
-                    using (var client = new System.Net.WebClient()) {
+                    if (csv != null) {
+                        using (var writer = new StreamWriter(temp, false, new System.Text.UTF8Encoding(false)))
+                            await writer.WriteAsync(csv);
+                    } else using (var client = new System.Net.WebClient()) {
                         client.Proxy = null;
                         await client.DownloadFileTaskAsync(new Uri(url + "api/export"), temp);
                     }
                     // Publish only a complete file and never replace an existing export.
                     File.Move(temp, destination);
                     temp = null;
-                    if (!IsDisposed) MessageBox.Show(this, "全部档案和照片已保存到\n" + destination, Text);
+                    if (!IsDisposed) MessageBox.Show(this, (csv == null ? "全部档案和照片已保存到\n" : "CSV 基本档案已保存到\n") + destination, Text);
                     return;
                 } catch (Exception error) {
                     if (IsDisposed) return;
@@ -85,7 +88,7 @@ internal sealed class GuiyuWindow : Form {
                     MessageBox.Show(this, "无法导出，请检查空间或另选位置。\n" + error.GetBaseException().Message, Text);
                     using (var dialog = new SaveFileDialog()) {
                         dialog.Title = "保存失败，请选择其他位置或文件名";
-                        dialog.Filter = "JSON 文件 (*.json)|*.json";
+                        dialog.Filter = csv == null ? "JSON 文件 (*.json)|*.json" : "CSV 文件 (*.csv)|*.csv";
                         dialog.FileName = name;
                         dialog.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                         dialog.FileOk += (sender, e) => {
@@ -122,7 +125,9 @@ internal sealed class GuiyuWindow : Form {
             core.Settings.IsStatusBarEnabled = false;
             core.WebMessageReceived += (s, a) => {
                 if (a.Source == url && a.WebMessageAsJson == "\"export-json\"")
-                    ExportJson();
+                    ExportData();
+                if (a.Source == url && a.WebMessageAsJson.StartsWith("\"csv:",StringComparison.Ordinal))
+                    ExportData(a.TryGetWebMessageAsString().Substring(4));
                 if (a.Source == url && a.WebMessageAsJson == "\"backup-folder\"") {
                     using (var picker = new FolderBrowserDialog()) {
                         picker.Description = "选择自动备份副本目录";
