@@ -28,3 +28,5 @@ Android 通过系统 WebView 渲染本地资源，直接调用系统 SQLite。An
 [许可证目录](licenses/)保留上游许可文本和版权声明。[Apache 2.0 全文](licenses/sqlite-LICENSE.txt)也适用于 Gson。Node 依赖的详细版本和校验值见 package-lock.json。上述许可各自适用于对应组件，项目自有代码尚未指定对外开源许可。
 
 Windows 安装包通过 JDK jpackage 和 [WiX Toolset 3.14.1](https://github.com/wixtoolset/wix3)（MS-RL）构建。WiX 用于打包，应用运行时无需另行安装。
+
+Windows MSI 从 3.0.1 起使用 [Microsoft.Web.WebView2 SDK 1.0.3537.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) 的 WinForms、Core 和 x64 Loader。安装包附带微软许可文件 app/licenses/WebView2.txt。WebView2 Runtime 由系统提供。

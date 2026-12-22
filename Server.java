@@ -167,17 +167,9 @@ public class Server {
               + " varchar(64),born text,father varchar(64),mother varchar(64),notes"
               + " varchar(2000))");
     }
-    int port = Integer.parseInt(env("PORT", installed ? "8789" : "8788"));
-    HttpServer server;
-    try {
-      server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-    } catch (BindException ex) {
-      if (!installed) throw ex;
-      new ProcessBuilder(
-              "rundll32.exe", "url.dll,FileProtocolHandler", "http://127.0.0.1:" + port + "/")
-          .start();
-      return;
-    }
+    int requestedPort = installed ? 0 : Integer.parseInt(env("PORT", "8788"));
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", requestedPort), 0);
+    int port = server.getAddress().getPort();
     server.createContext(
         "/",
         x -> {
@@ -228,7 +220,20 @@ public class Server {
           }
         });
     server.start();
-    if (installed || args.length > 0 && args[0].equals("--open")) {
+    if (installed) {
+      try {
+        new ProcessBuilder(
+                root.resolve("GuiyuWindow.exe").toString(),
+                "http://127.0.0.1:" + port + "/",
+                Long.toString(ProcessHandle.current().pid()))
+            .start()
+            .waitFor();
+      } finally {
+        server.stop(1);
+      }
+      return;
+    }
+    if (args.length > 0 && args[0].equals("--open")) {
       new ProcessBuilder(
               "rundll32.exe", "url.dll,FileProtocolHandler", "http://127.0.0.1:" + port + "/")
           .start();

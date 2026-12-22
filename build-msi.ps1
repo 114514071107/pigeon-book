@@ -13,7 +13,20 @@ Copy-Item portable/lib,portable/dist,portable/index.html,README.md,THIRD_PARTY.m
 "Manifest-Version: 1.0`r`nMain-Class: Server`r`nClass-Path: lib/gson-2.12.1.jar lib/sqlite-jdbc.jar`r`n" | Set-Content -Encoding ascii "$stage.mf"
 jar cfm "$stage/Guiyu.jar" "$stage.mf" -C portable Server.class -C portable cn
 if($LASTEXITCODE){throw 'JAR packaging failed'}
-jpackage --temp "$stage-work" --verbose --type msi --name Guiyu --vendor Guiyu --app-version $version --input $stage --main-jar Guiyu.jar --main-class Server --runtime-image portable/runtime --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 275a59e4-ce02-4a9e-9831-6ffd2c26ba51 --win-console --java-options "--enable-native-access=ALL-UNNAMED" --dest "$stage-out"
+$icon="$stage.ico"
+& "$PSScriptRoot/windows/icon.ps1" $icon
+$sdk="$PWD/.scratch/webview.zip"
+if(!(Test-Path $sdk)){
+ curl.exe -fsSL --retry 3 https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3537.50/microsoft.web.webview2.1.0.3537.50.nupkg -o $sdk
+}
+if((Get-FileHash $sdk).Hash -ne "5EA526BBD728ADDA0DA4D31219267E96460494A427E4894C4E09D9F320F4B9AA"){throw "Invalid WebView2 SDK"}
+Expand-Archive -Path $sdk -DestinationPath "$stage-sdk"
+$libs="$stage-sdk/lib/net462"
+Copy-Item "$libs/Microsoft.Web.WebView2.Core.dll","$libs/Microsoft.Web.WebView2.WinForms.dll","$stage-sdk/runtimes/win-x64/native/WebView2Loader.dll" $stage
+Copy-Item "$stage-sdk/LICENSE.txt" "$stage/licenses/WebView2.txt"
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /platform:x64 "/win32icon:$icon" "/out:$stage/GuiyuWindow.exe" "/reference:$stage/Microsoft.Web.WebView2.Core.dll" "/reference:$stage/Microsoft.Web.WebView2.WinForms.dll" ".\windows\GuiyuWindow.cs"
+if($LASTEXITCODE){throw 'WebView2 host compilation failed'}
+jpackage --temp "$stage-work" --verbose --type msi --name Guiyu --vendor Guiyu --app-version $version --input $stage --main-jar Guiyu.jar --main-class Server --runtime-image portable/runtime --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 275a59e4-ce02-4a9e-9831-6ffd2c26ba51 --icon $icon --java-options "--enable-native-access=ALL-UNNAMED" --dest "$stage-out"
 if($LASTEXITCODE){
  if(!$AllowOfflineLink -or !(Test-Path "$stage-work/wixobj/main.wixobj")){throw 'MSI packaging failed'}
  Write-Warning 'Offline WiX link without ICE checks. Verify with msiexec /a and run regression tests.'

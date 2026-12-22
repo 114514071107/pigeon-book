@@ -1,4 +1,4 @@
-# 归羽鸽档 3.0
+# 归羽鸽档 3.0.1
 
 用 Android 或 Windows 离线管理信鸽。每台设备独立保存档案和照片，无需账号和数据库服务，两端不会同步。
 
@@ -16,7 +16,7 @@
 
 ## 安装与升级
 
-- **Windows x64 MSI** 安装后从开始菜单或桌面启动 Guiyu，使用 http://127.0.0.1:8789/ 。数据位于 %LOCALAPPDATA%\Guiyu\data。便携版迁移请先退出程序并备份，将旧 data 文件夹复制到 %LOCALAPPDATA%\Guiyu 下，再启动安装版。若已存在数据库请勿直接覆盖。MSI 与便携版不会自动同步。
+- **Windows x64 MSI** 内置 Java 25，从开始菜单或桌面启动 Guiyu。程序使用独立的 WebView2 窗口，无需命令行或外部浏览器。关闭窗口即可退出。若缺少运行时，请安装 [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。数据位于 %LOCALAPPDATA%\Guiyu\data。便携版迁移请先退出程序并备份，将旧 data 文件夹复制到 %LOCALAPPDATA%\Guiyu 下，再启动安装版。若已存在数据库请勿直接覆盖。MSI 与便携版不会自动同步。
 
 - **Android** 需要 Android 8.0 及以上和可用的现代 Android System WebView。直接安装 Guiyu.apk，旧版请使用相同签名覆盖安装。不要卸载旧版或清除应用数据。SQLite 位于应用私有目录，血统书 PDF 无法作为数据库备份。本版无整库导出或云恢复。
 - **Windows x64** 将便携包完整解压到可写文件夹，双击 start.cmd，保留运行窗口。浏览器地址为 http://127.0.0.1:8788/ 。关闭窗口停止服务。升级前先关闭旧版并备份 data 文件夹。将旧 data 文件夹复制到新版 start.cmd 旁边，再启动新版。
@@ -37,7 +37,7 @@ npm.cmd run build
 
 在隔离的测试目录启动 Windows 程序后，另开终端执行 npm.cmd test。测试使用 Chrome，写入临时档案和图片，验证重复环、组合筛选、补全祖先、循环拦截、PDF、作育训赛和删除保护。可通过 PORT 环境变量指定测试服务端口。请勿在正式档案库上运行。
 
-MSI 构建需要 JDK 25 和 WiX Toolset 3.14.1。将 candle.exe 和 light.exe 加入 PATH，在完成 Windows 构建后运行 build-msi.ps1。若本机 Windows Installer 服务无法执行 ICE 校验，可显式使用 -AllowOfflineLink 重新链接，之后须单独验证安装包。
+MSI 构建需要 PowerShell 7（STA）、.NET Framework 4.8、JDK 25 和 WiX Toolset 3.14.1。将 candle.exe 和 light.exe 加入 PATH，在完成 Windows 构建后运行 build-msi.ps1。若本机 Windows Installer 服务无法执行 ICE 校验，可显式使用 -AllowOfflineLink 重新链接，之后须单独验证安装包。
 
 ## 版本与来源
 
