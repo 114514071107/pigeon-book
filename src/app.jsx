@@ -1,8 +1,13 @@
-import React, { useState, useEffect } from "react";
+import React, {
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useRef,
+  useLayoutEffect,
+} from "react";
 import {
-  Bird,
   Plus,
-  Search,
   X,
   ChevronRight,
   Trash2,
@@ -19,7 +24,6 @@ import {
   titles,
   branches,
   paths,
-  byId,
   parent,
   caption,
   number,
@@ -36,6 +40,8 @@ import {
 import { pedigree } from "./pdf";
 import "./app.css";
 import "./book.css";
+import "./polish.css";
+import { Directory, catalog } from "./Directory";
 function Portrait() {
   return (
     <svg viewBox="0 0 240 170" width="210" aria-hidden="true">
@@ -144,14 +150,20 @@ function Ring({ draft, set }) {
                     if (paste(e.clipboardData.getData("text")))
                       e.preventDefault();
                   }}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    if (
+                      i < 2 &&
+                      e.target.value.length === e.target.maxLength &&
+                      e.nativeEvent.inputType === "insertText"
+                    )
+                      e.target.nextElementSibling?.focus();
                     set(
                       "ring",
                       [0, 1, 2]
                         .map((j) => (i === j ? e.target.value : parts[j] || ""))
                         .join("-"),
-                    )
-                  }
+                    );
+                  }}
                 />
               ))
             ) : (
@@ -189,6 +201,25 @@ const stages = ["幼鸽", "成鸽"];
 const stageOf = (x) => x.stage || "成鸽";
 const originKey = (owner, event, index) =>
   owner.id + ":" + (event.uid || "old" + index);
+const BirthOptions = React.memo(function BirthOptions({ births, omit }) {
+  return births
+    .filter((o) => o.owner.id !== omit)
+    .map((o) => (
+      <option key={o.key} value={o.key}>
+        {caption(o.owner)} · {o.event.date} ·{" "}
+        {o.event.mate || o.event.young || o.event.notes || "未填配偶"}
+      </option>
+    ));
+});
+const LinkOptions = React.memo(function LinkOptions({ birds, omit }) {
+  return birds
+    .filter((x) => x.id !== omit)
+    .map((x) => (
+      <option key={x.id} value={x.id}>
+        {caption(x)}
+      </option>
+    ));
+});
 function App() {
   const [book, update] = useState({ rows: [], rev: 0 }),
     [id, select] = useState(null),
@@ -203,25 +234,61 @@ function App() {
     [zoom, enlarge] = useState(""),
     [path, branch] = useState(""),
     [index, position] = useState(-1);
-  const rows = book.rows,
-    b = byId(rows, id),
-    birds = rows.filter((x) => !x.stub),
-    lofts = [...new Set(birds.map((x) => x.loft).filter(Boolean))],
-    next = Math.max(book.rev, ...rows.map((x) => x.id)) + 1;
+  const rows = book.rows;
+  const directory = useMemo(() => catalog(rows), [rows]);
+  const { birds, lofts, lookup, children, nextId } = directory;
+  const b = lookup.get(id),
+    next = Math.max(book.rev + 1, nextId);
+  const listScroll = useRef(0);
+  const previous = useRef(id);
+  useLayoutEffect(() => {
+    if (previous.current !== id)
+      window.scrollTo(0, id ? 0 : listScroll.current);
+    previous.current = id;
+  }, [id]);
+  const chooseBird = useCallback((value) => {
+    listScroll.current = window.scrollY;
+    go(value);
+  }, []);
+  const addBird = useCallback(
+    () =>
+      open("档案", {
+        stage: "成鸽",
+        country: "中国",
+        status: "存棚",
+        sex: "未定",
+      }),
+    [],
+  );
   const kind = tabs[tab],
     events = b?.[kind] || [];
-  const births = birds.flatMap((owner) =>
-    (owner.作育 || []).map((event, i) => ({
-      owner,
-      event,
-      key: originKey(owner, event, i),
-    })),
+  const births = useMemo(
+    () =>
+      birds.flatMap((owner) =>
+        (owner.作育 || []).map((event, i) => ({
+          owner,
+          event,
+          key: originKey(owner, event, i),
+        })),
+      ),
+    [birds],
   );
-  const origin = births.find((x) => x.key === b?.origin);
+  const origin = useMemo(
+    () => (b?.origin ? births.find((x) => x.key === b.origin) : null),
+    [births, b],
+  );
   const isYoung = b?.stage === "幼鸽";
   function linkedChildren(i) {
-    return birds.filter((x) => x.origin === originKey(b, events[i], i));
+    return children.get(originKey(b, events[i], i)) || [];
   }
+  useEffect(() => {
+    if (!zoom) return;
+    const escape = (e) => {
+      if (e.key === "Escape") enlarge("");
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [zoom]);
   useEffect(() => {
     load()
       .then((archive) =>
@@ -245,17 +312,24 @@ function App() {
   useEffect(() => {
     let active = true;
     picture({});
-    if (b)
-      slots.forEach((_, i) => {
-        if (b.photos?.[i])
-          request("photo/" + id + "/" + i)
-            .then((v) => {
-              if (active) picture((p) => ({ ...p, [i]: v }));
-            })
-            .catch(() => warn("照片读取失败"));
-      });
+    // Android reads images through a synchronous WebView bridge. Yield between slots.
+    const queue = slots.map((_, i) => i).filter((i) => b?.photos?.[i]);
+    let timer;
+    async function readPhoto() {
+      if (!active || !queue.length) return;
+      const i = queue.shift();
+      try {
+        const value = await request("photo/" + id + "/" + i);
+        if (active) picture((old) => ({ ...old, [i]: value }));
+      } catch {
+        if (active) warn("照片读取失败");
+      }
+      if (active && queue.length) timer = setTimeout(readPhoto, 20);
+    }
+    if (queue.length) timer = setTimeout(readPhoto, 0);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [id, b?.photos]);
   function set(k, v) {
@@ -273,10 +347,10 @@ function App() {
     if (!busy) open("");
   }
   function go(value) {
+    picture({});
     select(value);
     switchTab(0);
     warn("");
-    window.scrollTo(0, 0);
   }
   window.goBack = () => {
     if (zoom) enlarge("");
@@ -290,10 +364,11 @@ function App() {
     lock(true);
     warn("");
     try {
+      const existing = new Set(rows);
       const kept = new Set(all.map((x) => x.id));
       const rev = await request("save", {
         rev: book.rev,
-        rows: all.filter((x) => !rows.includes(x)),
+        rows: all.filter((x) => !existing.has(x)),
         deleted: rows.filter((x) => !kept.has(x.id)).map((x) => x.id),
         images,
       });
@@ -301,6 +376,7 @@ function App() {
       open("");
       if (id !== target) {
         go(target);
+        listScroll.current = 0;
         filter({});
       }
     } catch (e) {
@@ -345,7 +421,7 @@ function App() {
           if (typeof item[k] === "string") item[k] = item[k].trim();
         validate(item, rows);
         const images = {};
-        item.photos = { ...item.photos };
+        if (Object.keys(changes).length) item.photos = { ...item.photos };
         for (const [slot, value] of Object.entries(changes)) {
           images[item.id + "/" + slot] = value;
           item.photos[slot] = !!value;
@@ -436,26 +512,6 @@ function App() {
       </label>
     );
   }
-  const visible = birds
-    .filter(
-      (x) =>
-        (!filters.stage || stageOf(x) === filters.stage) &&
-        ["category", "status", "sex", "loft"].every(
-          (k) =>
-            !filters[k] || (x[k] || (k === "sex" ? "未定" : "")) === filters[k],
-        ) &&
-        [
-          number(x),
-          x.name,
-          x.extra,
-          detail(rows, x, "father"),
-          detail(rows, x, "mother"),
-        ].some((s) => compact(s).includes(compact(filters.q))),
-    )
-    .reverse();
-  function adjust(k, v) {
-    filter({ ...filters, [k]: v });
-  }
   function ancestor(p) {
     const owner = parent(rows, b, p.slice(0, -1)),
       side = p.endsWith("f") ? "father" : "mother";
@@ -479,112 +535,37 @@ function App() {
     );
   }
   const cover = slots.map((_, i) => photos[i]).find(Boolean);
-  const current = parent(rows, b, path);
+  const current = useMemo(() => parent(rows, b, path), [rows, b, path]);
   return (
     <>
       <header>
         <div>
-          <Bird size={32} />
+          <svg width="36" height="36" viewBox="0 0 108 108" aria-hidden="true">
+            <rect width="108" height="108" rx="27" fill="#10776e" />
+            <path
+              fill="white"
+              d="M17 81L31 59Q25 47 20 32Q37 32 48 47Q52 42 54 34C59 19 78 21 81 35L94 42L79 44Q73 75 45 75Z"
+            />
+            <path
+              fill="#10776e"
+              d="M67 34a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M28 44Q44 46 54 58Q44 67 30 68L39 58Z"
+            />
+          </svg>
           归羽<span>信鸽档案簿</span>
         </div>
       </header>
       <main>
         {!modal && err && <p role="alert">{err}</p>}
         {!b ? (
-          <>
-            <section>
-              <h1>
-                我的信鸽 <small>{birds.length} 羽</small>
-              </h1>
-              <button
-                className="primary"
-                disabled={!book.rev}
-                onClick={() =>
-                  open("档案", {
-                    stage: "成鸽",
-                    country: "中国",
-                    status: "存棚",
-                    sex: "未定",
-                  })
-                }
-              >
-                <Plus />
-                添加信鸽
-              </button>
-            </section>
-            <article>
-              <div className="filters">
-                <div className="search">
-                  <Search />
-                  <input
-                    type="search"
-                    placeholder="搜索环号、副环、昵称或父母环号"
-                    value={filters.q || ""}
-                    onChange={(e) => adjust("q", e.target.value)}
-                  />
-                </div>
-                {Object.entries({
-                  stage: stages,
-                  sex: options.sex,
-                  category: types,
-                  status: states,
-                  loft: lofts,
-                }).map(([k, list]) => (
-                  <select
-                    aria-label={k === "stage" ? "阶段" : titles[k] || "状态"}
-                    key={k}
-                    value={filters[k] || ""}
-                    onChange={(e) => adjust(k, e.target.value)}
-                  >
-                    <option value="">
-                      {k === "stage" ? "阶段" : titles[k] || "状态"} · 全部
-                    </option>
-                    <Options items={list} />
-                  </select>
-                ))}
-                <button onClick={() => filter({})}>重置</button>
-              </div>
-              {visible.length ? (
-                <>
-                  <div className="row labels">
-                    <span>标准环 / 昵称</span>
-                    <span>性别</span>
-                    <span>类别</span>
-                    <span>所在鸽舍</span>
-                    <span>状态</span>
-                  </div>
-                  {visible.map((x) => (
-                    <button className="row" key={x.id} onClick={() => go(x.id)}>
-                      <span>
-                        <strong>{number(x)}</strong>
-                        <em>
-                          {x.stage === "幼鸽" && (
-                            <span className="chick">幼鸽</span>
-                          )}
-                          {x.name}
-                        </em>
-                      </span>
-                      <span>{x.sex || "未定"}</span>
-                      <span>{x.category || "待补"}</span>
-                      <span>{x.loft || "—"}</span>
-                      <span className="state">{x.status}</span>
-                      <ChevronRight />
-                    </button>
-                  ))}
-                </>
-              ) : (
-                <aside>
-                  <Portrait />
-                  <h2>{birds.length ? "没有匹配的信鸽" : "添加第一羽信鸽"}</h2>
-                  <p>
-                    {birds.length
-                      ? "试试其他关键词或重置筛选"
-                      : "有环可分段录入，无环也能建档。"}
-                  </p>
-                </aside>
-              )}
-            </article>
-          </>
+          <Directory
+            catalog={directory}
+            filters={filters}
+            filter={filter}
+            ready={!!book.rev}
+            onAdd={addBird}
+            onSelect={chooseBird}
+            Portrait={Portrait}
+          />
         ) : (
           <>
             <section className="headline">
@@ -594,7 +575,8 @@ function App() {
               </button>
               <h2>
                 {isYoung && <small className="chick">幼鸽详情</small>}
-                {caption(b)}
+                {b.name && <span className="bird-name">{b.name}</span>}
+                <span className="bird-number">{number(b)}</span>
               </h2>
               <button
                 className="primary"
@@ -616,6 +598,7 @@ function App() {
                 {tabs.map((t, i) => (
                   <button
                     key={t}
+                    aria-pressed={tab === i}
                     className={i === tab ? "active" : ""}
                     onClick={() => {
                       switchTab(i);
@@ -631,7 +614,7 @@ function App() {
                   <div>
                     {cover ? (
                       <button className="cover" onClick={() => enlarge(cover)}>
-                        <img src={cover} />
+                        <img alt="查看大图" src={cover} />
                       </button>
                     ) : (
                       <aside>
@@ -858,40 +841,34 @@ function App() {
             <div className="fields">
               {modal === "档案" ? (
                 <>
+                  <h3 className="wide">身份信息</h3>
                   {field("country", titles.country, options.country, true)}
                   {field("category", "类别", types, true, true)}
                   {field("stage", "成长阶段", stages, true, true)}
-                  <label>
-                    来源作育记录
-                    <select
-                      name="origin"
-                      value={d.origin || ""}
-                      onChange={(e) => set("origin", e.target.value)}
-                    >
-                      <option value="">未关联</option>
-                      {births
-                        .filter((o) => o.owner.id !== d.id)
-                        .map((o) => (
-                          <option key={o.key} value={o.key}>
-                            {caption(o.owner)} · {o.event.date} ·{" "}
-                            {o.event.mate ||
-                              o.event.young ||
-                              o.event.notes ||
-                              "未填配偶"}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                  {field("name", "昵称")}
+                  {births.length > 0 && (
+                    <label className="wide">
+                      来源作育记录
+                      <select
+                        name="origin"
+                        value={d.origin || ""}
+                        onChange={(e) => set("origin", e.target.value)}
+                      >
+                        <option value="">未关联</option>
+                        <BirthOptions births={births} omit={d.id} />
+                      </select>
+                    </label>
+                  )}
                   <Ring draft={d} set={set} />
+                  {field("extra", "副环")}
+                  {field("loft", "所在鸽舍", lofts)}
+                  <h3 className="wide">特征与来源</h3>
                   {[
-                    "extra",
-                    "name",
                     "sex",
                     "born",
                     "color",
                     "eye",
                     "source",
-                    "loft",
                     "father",
                     "mother",
                     "notes",
@@ -911,7 +888,7 @@ function App() {
                       )
                     ),
                   )}
-                  <div className="wide">照片 · 点击选择或替换</div>
+                  <h3 className="wide">照片 · 点击选择或替换</h3>
                   <div className="wide slots">
                     {slots.map((s, i) => {
                       const url = changes[i] ?? photos[i];
@@ -975,13 +952,7 @@ function App() {
                         onChange={(e) => set("link", e.target.value)}
                       >
                         <option value="">请选择</option>
-                        {birds
-                          .filter((x) => x.id !== id)
-                          .map((x) => (
-                            <option key={x.id} value={x.id}>
-                              {caption(x)}
-                            </option>
-                          ))}
+                        <LinkOptions birds={birds} omit={id} />
                       </select>
                     </label>
                   )}

@@ -39,6 +39,10 @@ npm.cmd run build
 
 MSI 构建需要 PowerShell 7（STA）、.NET Framework 4.8、JDK 25 和 WiX Toolset 3.14.1。将 candle.exe 和 light.exe 加入 PATH，在完成 Windows 构建后运行 build-msi.ps1。若本机 Windows Installer 服务无法执行 ICE 校验，可显式使用 -AllowOfflineLink 重新链接，之后须单独验证安装包。
 
+## 前端性能验证
+
+运行 npm.cmd run build 后执行 npm.cmd run test:performance。测试在 Chrome 中模拟 4 倍 CPU 降速，默认生成 2,000 羽档案，可通过 BIRDS 环境变量调整。统计首屏、页面显示的档案数和三次环号查询耗时，并验证翻页、返回定位、跨页搜索和窄屏布局。使用模拟数据，不读写正式档案，不包含 Java、磁盘或 Android 桥接开销。
+
 ## 版本与来源
 
 [需求规格及任务](https://github.com/114514071107/pigeon-book/issues/1) · [开源组件与许可](THIRD_PARTY.md)

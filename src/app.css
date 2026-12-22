@@ -22,9 +22,7 @@ header div,
 section,
 nav,
 button,
-footer,
-.tabs,
-.search {
+footer {
   display: flex;
   align-items: center;
 }
@@ -114,21 +112,6 @@ nav {
   padding: 20px 24px;
   border-bottom: 1px solid #e3ebed;
 }
-.tabs {
-  gap: 4px;
-}
-.search {
-  width: 300px;
-  border: 1px solid #d5e0e4;
-  border-radius: 9px;
-  padding-left: 12px;
-  color: #627980;
-}
-.search input {
-  border: none;
-  margin: 0;
-  font-size: 14px;
-}
 aside {
   text-align: center;
   padding: 62px 14px 85px;
@@ -209,7 +192,7 @@ textarea {
 :focus-visible {
   outline: 2px solid #26887b;
 }
-label:last-child {
+.fields > label:only-child {
   grid-column: 1/-1;
 }
 textarea {
@@ -240,42 +223,11 @@ b,
     margin-left: 2px;
     font-size: 13px;
   }
-  nav {
-    flex-direction: column;
-    gap: 14px;
-    align-items: start;
-    padding: 14px;
-  }
-  .search {
-    width: 100%;
-  }
-  .row {
-    grid-template-columns: 2.5fr 0.8fr 1fr 16px;
-    padding: 16px 12px;
-    gap: 6px;
-    font-size: 14px;
-  }
-  .row span:nth-child(4),
-  .row span:nth-child(5) {
-    display: none;
-  }
-  strong {
-    font-size: 14px;
-  }
-  button,
-  .primary {
-    padding: 10px 13px;
-  }
   dialog {
     padding: 16px;
   }
   .fields {
     gap: 12px;
-  }
-  label:first-child,
-  label:nth-child(7),
-  label:nth-child(8) {
-    grid-column: 1/-1;
   }
   aside {
     padding: 36px 12px 50px;
@@ -287,9 +239,6 @@ b,
   }
   .search {
     margin-top: 12px;
-  }
-  label:nth-child(4) {
-    grid-column: 1/-1;
   }
   dialog {
     max-height: 94vh;

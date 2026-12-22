@@ -4,7 +4,8 @@
   "description": "归羽鸽档 · 安卓和 Windows 离线信鸽档案",
   "scripts": {
     "test": "node src/archive.test.cjs && node check.cjs",
-    "build": "esbuild src/app.jsx --bundle --minify --outfile=dist/app.js"
+    "build": "esbuild src/app.jsx --bundle --minify --outfile=dist/app.js",
+    "test:performance": "node src/performance.cjs"
   },
   "type": "commonjs",
   "devDependencies": {

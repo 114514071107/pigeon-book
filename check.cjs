@@ -66,6 +66,7 @@ async function check() {
     await page.getByRole("alert").waitFor();
     await click("取消");
     await page.locator("[type=search]").fill(seed + "X");
+    await click("筛选");
     for (const [k, v] of Object.entries({
       类别: "留种",
       状态: "外借",
@@ -126,6 +127,7 @@ async function check() {
     await page.getByText("丢失", { exact: true }).click();
     await save();
     await page.reload();
+    await click("筛选");
     await page.getByLabel("阶段").selectOption({ label: "幼鸽" });
     await bird("C");
     await page.locator(".info .state").filter({ hasText: "丢失" }).waitFor();
@@ -140,7 +142,7 @@ async function check() {
       .waitFor();
     await page.locator("dialog").getByText("返回").click();
     await click("删除档案");
-    await page.locator(".filters").waitFor();
+    await page.getByRole("heading", { name: /我的信鸽/ }).waitFor();
     await page.reload();
     await bird("B");
     await page.locator(".cover img").waitFor();
@@ -177,7 +179,7 @@ async function check() {
     await click("删除档案");
     await bird("A");
     await click("删除档案");
-    await page.locator(".filters").waitFor();
+    await page.getByRole("heading", { name: /我的信鸽/ }).waitFor();
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
