@@ -368,3 +368,49 @@ dialog footer {
     font-size: 15px;
   }
 }
+.chick {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #e0f2eb;
+  color: #10776e;
+  margin: 0 6px 0 0;
+  font-size: 13px;
+}
+.growth {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.growth button {
+  font-size: 14px;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 6px;
+  border-bottom: 1px solid #e6efef;
+  font-size: 16px;
+}
+.choice input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: #10776e;
+}
+@media (max-width: 680px) {
+  .filters button {
+    grid-column: auto;
+  }
+  .growth > * {
+    margin-right: 8px;
+  }
+  .chick {
+    display: block;
+    width: fit-content;
+    margin-bottom: 3px;
+  }
+}

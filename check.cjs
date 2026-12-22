@@ -111,6 +111,36 @@ async function check() {
       await fill("notes", seed + type + "改");
       await save();
     }
+    await click("作育");
+    await click("＋ 登记幼鸽");
+    await choose("category", "公棚");
+    await fill("name", seed + "C");
+    await save();
+    await click("查看作育记录");
+    await page
+      .locator("dialog")
+      .getByText(seed + "作育改")
+      .waitFor();
+    await page.locator("dialog").getByText("返回").click();
+    await click("幼鸽状态");
+    await page.getByText("丢失", { exact: true }).click();
+    await save();
+    await page.reload();
+    await page.getByLabel("阶段").selectOption({ label: "幼鸽" });
+    await bird("C");
+    await page.locator(".info .state").filter({ hasText: "丢失" }).waitFor();
+    await click("幼鸽状态");
+    await page.getByText("成长为成鸽", { exact: true }).click();
+    await save();
+    await page.getByText("成鸽", { exact: true }).waitFor();
+    await click("查看作育记录");
+    await page
+      .locator("dialog")
+      .getByText(seed + "作育改")
+      .waitFor();
+    await page.locator("dialog").getByText("返回").click();
+    await click("删除档案");
+    await page.locator(".filters").waitFor();
     await page.reload();
     await bird("B");
     await page.locator(".cover img").waitFor();

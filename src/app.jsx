@@ -185,6 +185,10 @@ function Ring({ draft, set }) {
     </div>
   );
 }
+const stages = ["幼鸽", "成鸽"];
+const stageOf = (x) => x.stage || "成鸽";
+const originKey = (owner, event, index) =>
+  owner.id + ":" + (event.uid || "old" + index);
 function App() {
   const [book, update] = useState({ rows: [], rev: 0 }),
     [id, select] = useState(null),
@@ -206,9 +210,36 @@ function App() {
     next = Math.max(book.rev, ...rows.map((x) => x.id)) + 1;
   const kind = tabs[tab],
     events = b?.[kind] || [];
+  const births = birds.flatMap((owner) =>
+    (owner.作育 || []).map((event, i) => ({
+      owner,
+      event,
+      key: originKey(owner, event, i),
+    })),
+  );
+  const origin = births.find((x) => x.key === b?.origin);
+  const isYoung = b?.stage === "幼鸽";
+  function linkedChildren(i) {
+    return birds.filter((x) => x.origin === originKey(b, events[i], i));
+  }
   useEffect(() => {
     load()
-      .then(update)
+      .then((archive) =>
+        update({
+          ...archive,
+          rows: archive.rows.map((row) =>
+            row.作育
+              ? {
+                  ...row,
+                  作育: row.作育.map((ev, i) => ({
+                    ...ev,
+                    uid: ev.uid || "old" + i,
+                  })),
+                }
+              : row,
+          ),
+        }),
+      )
       .catch((e) => warn(e.message));
   }, []);
   useEffect(() => {
@@ -282,6 +313,12 @@ function App() {
     return rows.map((r) => (r.id === item.id ? item : r));
   }
   function remove() {
+    if (
+      births.some(
+        (o) => o.owner.id === id && birds.some((x) => x.origin === o.key),
+      )
+    )
+      return warn("该档案有已关联的子代，请先在子代详情解除作育关联");
     if (rows.some((x) => x.f === id || x.m === id))
       return warn("这羽鸽子已被其他血统引用，请先解除关联");
     if (
@@ -302,6 +339,7 @@ function App() {
           id: d.id || next,
           ring: d.unringed ? "" : d.ring?.trim().toUpperCase(),
           legacy: false,
+          stage: d.stage || "成鸽",
         };
         for (const k of Object.keys(titles))
           if (typeof item[k] === "string") item[k] = item[k].trim();
@@ -312,6 +350,11 @@ function App() {
           images[item.id + "/" + slot] = value;
           item.photos[slot] = !!value;
         }
+        if (
+          item.origin &&
+          births.find((x) => x.key === item.origin)?.owner.id === item.id
+        )
+          throw Error("不能关联自己的作育记录");
         return save(d.id ? replace(item) : [...rows, item], item.id, images);
       }
       if (modal === "血统") {
@@ -336,11 +379,19 @@ function App() {
         if (!link) throw Error("请选择档案");
         return save(lineage(all, b, path, link));
       }
+      if (modal === "成长状态") {
+        if (d.action === "成长为成鸽")
+          return save(replace({ ...b, stage: "成鸽" }));
+        return save(
+          replace({ ...b, status: d.action === "幼鸽" ? "存棚" : d.action }),
+        );
+      }
       if (modal === "状态") return save(replace({ ...b, status: d.status }));
       if (modal === "鸽舍")
         return save(replace({ ...b, loft: d.loft?.trim() }));
       const list = events.slice();
-      if (index < 0) list.push(d);
+      if (index < 0)
+        list.push({ ...d, uid: Date.now().toString(36) + "-" + book.rev });
       else list[index] = d;
       eventSave(list.sort((x, y) => y.date.localeCompare(x.date)));
     } catch (ex) {
@@ -388,6 +439,7 @@ function App() {
   const visible = birds
     .filter(
       (x) =>
+        (!filters.stage || stageOf(x) === filters.stage) &&
         ["category", "status", "sex", "loft"].every(
           (k) =>
             !filters[k] || (x[k] || (k === "sex" ? "未定" : "")) === filters[k],
@@ -448,7 +500,12 @@ function App() {
                 className="primary"
                 disabled={!book.rev}
                 onClick={() =>
-                  open("档案", { country: "中国", status: "存棚", sex: "未定" })
+                  open("档案", {
+                    stage: "成鸽",
+                    country: "中国",
+                    status: "存棚",
+                    sex: "未定",
+                  })
                 }
               >
                 <Plus />
@@ -467,18 +524,21 @@ function App() {
                   />
                 </div>
                 {Object.entries({
+                  stage: stages,
                   sex: options.sex,
                   category: types,
                   status: states,
                   loft: lofts,
                 }).map(([k, list]) => (
                   <select
-                    aria-label={titles[k] || "状态"}
+                    aria-label={k === "stage" ? "阶段" : titles[k] || "状态"}
                     key={k}
                     value={filters[k] || ""}
                     onChange={(e) => adjust(k, e.target.value)}
                   >
-                    <option value="">{titles[k] || "状态"} · 全部</option>
+                    <option value="">
+                      {k === "stage" ? "阶段" : titles[k] || "状态"} · 全部
+                    </option>
                     <Options items={list} />
                   </select>
                 ))}
@@ -497,7 +557,12 @@ function App() {
                     <button className="row" key={x.id} onClick={() => go(x.id)}>
                       <span>
                         <strong>{number(x)}</strong>
-                        <em>{x.name}</em>
+                        <em>
+                          {x.stage === "幼鸽" && (
+                            <span className="chick">幼鸽</span>
+                          )}
+                          {x.name}
+                        </em>
                       </span>
                       <span>{x.sex || "未定"}</span>
                       <span>{x.category || "待补"}</span>
@@ -527,12 +592,16 @@ function App() {
                 <ArrowLeft />
                 返回
               </button>
-              <h2>{caption(b)}</h2>
+              <h2>
+                {isYoung && <small className="chick">幼鸽详情</small>}
+                {caption(b)}
+              </h2>
               <button
                 className="primary"
                 onClick={() =>
                   open("档案", {
                     ...b,
+                    stage: stageOf(b),
                     country: b.country || "中国",
                     sex: b.sex || "未定",
                   })
@@ -580,14 +649,40 @@ function App() {
                           ),
                       )}
                     </div>
-                    <button
-                      className="state"
-                      onClick={() => open("状态", { status: b.status })}
-                    >
-                      状态 · {b.status} <ChevronRight />
-                    </button>
+                    <div className="growth">
+                      {isYoung && (
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            open("成长状态", {
+                              action: ["丢失", "死亡"].includes(b.status)
+                                ? b.status
+                                : "幼鸽",
+                            })
+                          }
+                        >
+                          幼鸽状态 <ChevronRight />
+                        </button>
+                      )}
+                      <button
+                        className="state"
+                        onClick={() => open("状态", { status: b.status })}
+                      >
+                        状态 · {b.status} <ChevronRight />
+                      </button>
+                    </div>
+                    {(isYoung || origin) && (
+                      <button
+                        className="link"
+                        onClick={() => open("查看作育记录", {})}
+                      >
+                        查看作育记录 <ChevronRight />
+                      </button>
+                    )}
                   </div>
                   <dl>
+                    <dt>成长阶段</dt>
+                    <dd>{stageOf(b)}</dd>
                     {Object.entries(titles).map(([k, title]) => (
                       <React.Fragment key={k}>
                         <dt>{title}</dt>
@@ -675,23 +770,53 @@ function App() {
                     </aside>
                   ) : (
                     events.map((ev, i) => (
-                      <button
-                        className="entry"
-                        key={i}
-                        onClick={() => open(kind, ev, "", i)}
-                      >
-                        <strong>
-                          {ev.date} {ev.type}
-                        </strong>
-                        <span>
-                          {Object.entries(eventFields[kind])
-                            .slice(tab === 3 ? 2 : 1)
-                            .map(([k, t]) => (ev[k] ? t + " " + ev[k] : ""))
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                        <ChevronRight />
-                      </button>
+                      <div key={i}>
+                        <button
+                          className="entry"
+                          onClick={() => open(kind, ev, "", i)}
+                        >
+                          <strong>
+                            {ev.date} {ev.type}
+                          </strong>
+                          <span>
+                            {Object.entries(eventFields[kind])
+                              .slice(tab === 3 ? 2 : 1)
+                              .map(([k, t]) => (ev[k] ? t + " " + ev[k] : ""))
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          <ChevronRight />
+                        </button>
+                        {tab === 2 && (
+                          <div className="growth">
+                            {linkedChildren(i).map((child) => (
+                              <button
+                                key={child.id}
+                                className="link"
+                                onClick={() => go(child.id)}
+                              >
+                                {caption(child)}
+                              </button>
+                            ))}
+                            <button
+                              className="link"
+                              onClick={() =>
+                                open("档案", {
+                                  origin: originKey(b, ev, i),
+                                  stage: "幼鸽",
+                                  country: b.country || "中国",
+                                  status: "存棚",
+                                  unringed: true,
+                                  sex: "未定",
+                                  loft: b.loft || "",
+                                })
+                              }
+                            >
+                              ＋ 登记幼鸽
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     ))
                   )}
                 </div>
@@ -735,6 +860,28 @@ function App() {
                 <>
                   {field("country", titles.country, options.country, true)}
                   {field("category", "类别", types, true, true)}
+                  {field("stage", "成长阶段", stages, true, true)}
+                  <label>
+                    来源作育记录
+                    <select
+                      name="origin"
+                      value={d.origin || ""}
+                      onChange={(e) => set("origin", e.target.value)}
+                    >
+                      <option value="">未关联</option>
+                      {births
+                        .filter((o) => o.owner.id !== d.id)
+                        .map((o) => (
+                          <option key={o.key} value={o.key}>
+                            {caption(o.owner)} · {o.event.date} ·{" "}
+                            {o.event.mate ||
+                              o.event.young ||
+                              o.event.notes ||
+                              "未填配偶"}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
                   <Ring draft={d} set={set} />
                   {[
                     "extra",
@@ -862,6 +1009,55 @@ function App() {
                     </button>
                   )}
                 </>
+              ) : modal === "成长状态" ? (
+                <div className="wide">
+                  {["成长为成鸽", "幼鸽", "丢失", "死亡"].map((action) => (
+                    <label className="choice" key={action}>
+                      <input
+                        type="radio"
+                        name="action"
+                        checked={d.action === action}
+                        onChange={() => set("action", action)}
+                      />
+                      {action}
+                    </label>
+                  ))}
+                  <p>
+                    成长为成鸽会保留当前去向和作育记录。选择幼鸽会恢复存棚。
+                  </p>
+                </div>
+              ) : modal === "查看作育记录" ? (
+                <div className="wide">
+                  {origin ? (
+                    <>
+                      <dl>
+                        <dt>作育鸽</dt>
+                        <dd>{caption(origin.owner)}</dd>
+                        {Object.entries(eventFields.作育).map(
+                          ([key, label]) => (
+                            <React.Fragment key={key}>
+                              <dt>{label}</dt>
+                              <dd>{origin.event[key] || "未填写"}</dd>
+                            </React.Fragment>
+                          ),
+                        )}
+                      </dl>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => {
+                          close();
+                          go(origin.owner.id);
+                          switchTab(2);
+                        }}
+                      >
+                        前往作育档案
+                      </button>
+                    </>
+                  ) : (
+                    <p>暂未关联作育记录。可在修改信息中选择来源作育记录。</p>
+                  )}
+                </div>
               ) : modal === "状态" ? (
                 field("status", "当前状态", states, true, true)
               ) : modal === "鸽舍" ? (
@@ -890,6 +1086,8 @@ function App() {
                   className="danger"
                   disabled={busy}
                   onClick={() => {
+                    if (tab === 2 && linkedChildren(index).length)
+                      return warn("请先在子代档案中解除作育关联");
                     if (confirm("删除本次记录？"))
                       eventSave(events.filter((_, i) => i !== index));
                   }}
@@ -898,11 +1096,13 @@ function App() {
                 </button>
               )}
               <button type="button" disabled={busy} onClick={close}>
-                取消
+                {modal === "查看作育记录" ? "返回" : "取消"}
               </button>
-              <button className="primary" disabled={busy}>
-                {busy ? "处理中…" : "保存"}
-              </button>
+              {modal !== "查看作育记录" && (
+                <button className="primary" disabled={busy}>
+                  {busy ? "处理中…" : "保存"}
+                </button>
+              )}
             </footer>
           </form>
         </dialog>

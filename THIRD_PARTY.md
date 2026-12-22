@@ -26,3 +26,5 @@ Android 通过系统 WebView 渲染本地资源，直接调用系统 SQLite。An
 | [google-java-format](https://github.com/google/google-java-format) | 1.27.0 | 开发期间格式化 Java 源码 | Apache-2.0 |
 
 [许可证目录](licenses/)保留上游许可文本和版权声明。[Apache 2.0 全文](licenses/sqlite-LICENSE.txt)也适用于 Gson。Node 依赖的详细版本和校验值见 package-lock.json。上述许可各自适用于对应组件，项目自有代码尚未指定对外开源许可。
+
+Windows 安装包通过 JDK jpackage 和 [WiX Toolset 3.14.1](https://github.com/wixtoolset/wix3)（MS-RL）构建。WiX 用于打包，应用运行时无需另行安装。

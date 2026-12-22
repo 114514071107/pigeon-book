@@ -10,6 +10,15 @@ import java.time.*;
 import java.util.*;
 
 public class Server {
+  static final boolean installed = System.getProperty("jpackage.app-path") != null;
+  static final Path root =
+      installed
+          ? Path.of(System.getProperty("jpackage.app-path")).getParent().resolve("app")
+          : Path.of(".");
+  static final Path dataDir =
+      installed
+          ? Path.of(env("LOCALAPPDATA", System.getProperty("user.home")), "Guiyu", "data")
+          : Path.of("data");
   static final Gson json = new Gson();
 
   static String env(String key, String fallback) {
@@ -17,7 +26,7 @@ public class Server {
   }
 
   static Connection db() throws SQLException {
-    return DriverManager.getConnection("jdbc:sqlite:data/pigeons.db");
+    return DriverManager.getConnection("jdbc:sqlite:" + dataDir.resolve("pigeons.db"));
   }
 
   static void send(HttpExchange x, int code, Object data) throws Exception {
@@ -144,7 +153,10 @@ public class Server {
   }
 
   public static void main(String[] args) throws Exception {
-    Files.createDirectories(Path.of("data"));
+    Files.createDirectories(dataDir);
+    if (installed)
+      System.setProperty(
+          "org.sqlite.tmpdir", Files.createDirectories(dataDir.resolveSibling("temp")).toString());
     try (var c = db();
         var st = c.createStatement()) {
       st.execute("CREATE TABLE IF NOT EXISTS archive(id INTEGER PRIMARY KEY,doc TEXT NOT NULL)");
@@ -155,8 +167,17 @@ public class Server {
               + " varchar(64),born text,father varchar(64),mother varchar(64),notes"
               + " varchar(2000))");
     }
-    int port = Integer.parseInt(env("PORT", "8788"));
-    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+    int port = Integer.parseInt(env("PORT", installed ? "8789" : "8788"));
+    HttpServer server;
+    try {
+      server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+    } catch (BindException ex) {
+      if (!installed) throw ex;
+      new ProcessBuilder(
+              "rundll32.exe", "url.dll,FileProtocolHandler", "http://127.0.0.1:" + port + "/")
+          .start();
+      return;
+    }
     server.createContext(
         "/",
         x -> {
@@ -183,7 +204,7 @@ public class Server {
                 return;
               }
               byte[] file =
-                  Files.readAllBytes(Path.of(path.equals("/") ? "index.html" : "dist" + path));
+                  Files.readAllBytes(root.resolve(path.equals("/") ? "index.html" : "dist" + path));
               x.getResponseHeaders().set("Content-Type", type + ";charset=utf-8");
               x.sendResponseHeaders(200, file.length);
               x.getResponseBody().write(file);
@@ -207,7 +228,7 @@ public class Server {
           }
         });
     server.start();
-    if (args.length > 0 && args[0].equals("--open")) {
+    if (installed || args.length > 0 && args[0].equals("--open")) {
       new ProcessBuilder(
               "rundll32.exe", "url.dll,FileProtocolHandler", "http://127.0.0.1:" + port + "/")
           .start();
