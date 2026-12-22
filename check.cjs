@@ -1,60 +1,164 @@
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 async function check() {
   const browser = await chromium.launch({ channel: "chrome" });
-  try {
-    const page = await browser.newPage();
-    page.setDefaultTimeout(4500);
-    const url = "http://127.0.0.1:8788";
-    const ring = "CHECK-" + Date.now();
-    const click = (name) =>
-      page.getByRole("button", { name, exact: true }).first().click();
-    await page.goto(url);
+  const page = await browser.newPage({ viewport: { width: 375, height: 720 } });
+  page.setDefaultTimeout(4000);
+  page.on("pageerror", (e) => console.error(e));
+  page.on("dialog", (d) => d.accept());
+  const url = "http://127.0.0.1:" + (process.env.PORT || 8788);
+  const seed = "TEST" + Date.now();
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const choose = (k, v) =>
+    page.locator("dialog [name=" + k + "]").selectOption({ label: v });
+  const fill = (k, v) => page.locator("dialog [name=" + k + "]").fill(v);
+  const save = async () => {
+    await click("保存");
+    await page.locator("dialog").waitFor({ state: "detached" });
+  };
+  const bird = (n) =>
+    page
+      .locator("button.row")
+      .filter({ hasText: seed + n })
+      .click();
+  const create = async (n) => {
     await click("添加信鸽");
-    await page.fill("[name=ring]", ring);
-    await page.fill("[name=name]", "测试鸽");
-    await page.fill("[name=born]", "2023-06-01");
-    await page.selectOption("[name=sex]", "雄");
-    await click("保存档案");
-    await page.getByText(ring).waitFor();
-    await page.reload();
-    await page.getByText(ring).waitFor();
-    const r = await page.request.post(url + "/api/birds", {
-      data: { ring: ring.toLowerCase() },
-    });
-    assert.equal(r.status(), 409);
-    await click("雌");
-    assert.equal(await page.getByText(ring).count(), 0);
-    await click("雄");
-    await page.setViewportSize({ width: 375, height: 720 });
-    await page.fill("[type=search]", ring);
-    await page.getByText(ring).click();
-    await page.fill("[name=color]", "雨点");
-    await page.fill("[name=father]", ring);
-    await click("保存档案");
-    await page.getByRole("alert").waitFor();
-    await page.fill("[name=father]", "");
-    await click("保存档案");
+    await choose("category", "留种");
+    await fill("name", seed + n);
+    await page.getByText("此鸽无环号").click();
+    await save();
+  };
+  try {
+    await page.goto(url);
+    await create("A");
+    await click("返回");
+    await create("B");
+    await click("修改信息");
+    await page.getByText("此鸽无环号").click();
+    const serial = seed.slice(-9);
+    for (const [k, v] of Object.entries({
+      年份: "2026",
+      地区码: "01",
+      流水号: serial,
+    }))
+      await page.getByLabel(k, { exact: true }).fill(v);
+    await fill("extra", seed + "X");
+    await fill("loft", seed + "棚");
+    await fill("born", "2023-01-01");
     await page
-      .locator(".row")
-      .filter({ hasText: ring })
-      .getByText("雨点")
-      .waitFor();
+      .locator("[type=file]")
+      .first()
+      .setInputFiles("Android-preview.png");
+    await page.locator(".slots img").waitFor();
+    await save();
+    await page.locator(".cover img").waitFor();
+    await page.locator(".info .state").click();
+    await choose("status", "外借");
+    await save();
+    await click("返回");
+    await click("添加信鸽");
+    await choose("category", "普赛");
+    await click("切换完整环号输入");
+    await fill("ring", "202601" + serial);
+    await click("保存");
+    await page.getByRole("alert").waitFor();
+    await click("取消");
+    await page.locator("[type=search]").fill(seed + "X");
+    for (const [k, v] of Object.entries({
+      类别: "留种",
+      状态: "外借",
+      所在鸽舍: seed + "棚",
+    }))
+      await page
+        .locator("select[aria-label=" + k + "]")
+        .selectOption({ label: v });
+    assert.equal(await page.locator("button.row").count(), 1);
+    await bird("B");
+    await click("血统");
+    const tree = page.locator(".tree button");
+    assert.equal(await tree.count(), 14);
+    await tree.first().click();
+    const a = await page
+      .locator("[name=link] option")
+      .filter({ hasText: seed + "A" })
+      .getAttribute("value");
+    await page.selectOption("[name=link]", a);
+    await save();
+    await tree.nth(1).click();
+    await page.selectOption("[name=link]", a);
+    await click("保存");
+    await page.getByRole("alert").waitFor();
+    await click("取消");
+    const [dl] = await Promise.all([
+      page.waitForEvent("download"),
+      click("生成血统书"),
+    ]);
+    assert.equal(
+      fs
+        .readFileSync(await dl.path())
+        .subarray(0, 4)
+        .toString(),
+      "%PDF",
+    );
+    for (const type of ["作育", "训赛"]) {
+      await click(type);
+      await click("添加" + type);
+      await fill("notes", seed + type);
+      await save();
+      await page.locator(".entry").click();
+      await fill("notes", seed + type + "改");
+      await save();
+    }
+    await page.reload();
+    await bird("B");
+    await page.locator(".cover img").waitFor();
+    for (const type of ["作育", "训赛"]) {
+      await click(type);
+      await page.getByText(seed + type + "改", { exact: false }).waitFor();
+      await page.locator(".entry").click();
+      await click("删除");
+      await page.locator(".entry").waitFor({ state: "detached" });
+    }
+    await click("血统");
+    assert.ok((await tree.first().textContent()).includes(seed + "A"));
+    await click("返回");
+    await bird("A");
+    await click("作育");
+    assert.equal(await page.locator(".entry").count(), 0);
+    await click("血统");
+    await tree.first().click();
+    await page.selectOption(
+      "[name=link]",
+      await page
+        .locator("[name=link] option")
+        .filter({ hasText: seed + "B" })
+        .getAttribute("value"),
+    );
+    await click("保存");
+    await page.getByRole("alert").waitFor();
+    await click("取消");
+    await click("基本信息");
+    await click("删除档案");
+    await page.getByRole("alert").waitFor();
+    await click("返回");
+    await bird("B");
+    await click("删除档案");
+    await bird("A");
+    await click("删除档案");
+    await page.locator(".filters").waitFor();
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
-    await page.getByText(ring).click();
-    page.once("dialog", (d) => d.accept());
-    await click("删除");
-    await page.locator("dialog").waitFor({ state: "detached" });
-    await page.reload();
-    await page.locator("main .primary:enabled").waitFor();
-    assert.equal(await page.getByText(ring).count(), 0);
     console.log(
-      "CRUD, persistence, duplicate, parent, filter and mobile passed",
+      "PASS: rings, photos, state, filters, ancestry, PDF, events, reload and protected deletion",
     );
+  } catch (e) {
+    await page.screenshot({ path: "failed.png" });
+    throw e;
   } finally {
     await browser.close();
   }
@@ -63,4 +167,3 @@ check().catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });
-

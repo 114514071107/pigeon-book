@@ -1,9 +1,9 @@
 {
   "name": "pigeon-book",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "归羽鸽档 · 安卓和 Windows 离线信鸽档案",
   "scripts": {
-    "test": "node check.cjs",
+    "test": "node src/archive.test.cjs && node check.cjs",
     "build": "esbuild src/app.jsx --bundle --minify --outfile=dist/app.js"
   },
   "type": "commonjs",

@@ -1,40 +1,41 @@
-import React, { useEffect, useState } from "react";
+import React, { useState, useEffect } from "react";
+import {
+  Bird,
+  Plus,
+  Search,
+  X,
+  ChevronRight,
+  Trash2,
+  ArrowLeft,
+  Download,
+  Pencil,
+  Camera,
+} from "lucide-react";
 import { createRoot } from "react-dom/client";
-import { Bird, Plus, Search, X, ChevronRight, Trash2 } from "lucide-react";
+import {
+  types,
+  states,
+  slots,
+  titles,
+  branches,
+  paths,
+  byId,
+  parent,
+  caption,
+  number,
+  compact,
+  today,
+  validate,
+  lineage,
+  prune,
+  detail,
+  request,
+  load,
+  resize,
+} from "./archive";
+import { pedigree } from "./pdf";
 import "./app.css";
-
-const fields = {
-  ring: "足环号",
-  name: "鸽名",
-  sex: "性别",
-  born: "出壳日期",
-  color: "羽色",
-  eye: "眼砂",
-  father: "父鸽足环号",
-  mother: "母鸽足环号",
-  notes: "备注",
-};
-const choices = {
-  color: ["灰", "雨点", "深雨点", "绛", "白", "花", "黑"],
-  eye: ["黄眼", "砂眼", "牛眼"],
-};
-async function api(path = "", method = "GET", body) {
-  if (window.PigeonStore) {
-    const result = JSON.parse(
-      window.PigeonStore.request(method, path, JSON.stringify(body || {})),
-    );
-    if (result.error) throw Error(result.error);
-    return result.data;
-  }
-  const r = await fetch("/api/birds" + path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await r.json();
-  if (!r.ok) throw Error(data);
-  return data;
-}
+import "./book.css";
 function Portrait() {
   return (
     <svg viewBox="0 0 240 170" width="210" aria-hidden="true">
@@ -66,60 +67,367 @@ function Portrait() {
     </svg>
   );
 }
-function App() {
-  const [rows, setRows] = useState(null),
-    [query, search] = useState(""),
-    [sex, filter] = useState("全部"),
-    [draft, edit] = useState(null),
-    [error, warn] = useState(""),
-    [busy, lock] = useState(false);
-  async function load() {
-    try {
-      setRows(await api());
-    } catch (e) {
-      warn("读取失败，请刷新页面重试");
+
+const options = {
+  category: types,
+  sex: ["未定", "雄", "雌"],
+  color: ["灰", "雨点", "深雨点", "绛", "白", "花", "黑"],
+  eye: ["黄眼", "砂眼", "牛眼"],
+  source: ["自育", "购买", "赠送", "交换", "其他"],
+  country: ["中国", "比利时", "荷兰", "德国", "日本", "英国"],
+};
+const tabs = ["基本信息", "血统", "作育", "训赛"];
+const eventFields = {
+  作育: { date: "作育日期", mate: "配偶", young: "子代", notes: "备注" },
+  训赛: {
+    type: "类型",
+    date: "日期",
+    place: "地点",
+    km: "距离（公里）",
+    time: "用时",
+    rank: "名次",
+    notes: "备注",
+  },
+};
+function Options({ items }) {
+  return items.map((i) => (
+    <option key={i} value={i}>
+      {i}
+    </option>
+  ));
+}
+function Ring({ draft, set }) {
+  const [split, toggle] = useState(
+    !draft.ring || /^\d{4}-\d{2}-\d+$/.test(draft.ring),
+  );
+  const divided =
+    split &&
+    draft.country === "中国" &&
+    (!draft.ring || draft.ring.split("-").length === 3);
+  const parts = draft.ring?.split("-") || [];
+  function paste(text) {
+    const match = compact(text).match(/^(\d{4})(\d{2})(\d+)$/);
+    if (match && draft.country === "中国") {
+      set("ring", match.slice(1).join("-"));
+      toggle(true);
+      return true;
     }
   }
+  return (
+    <div className="wide">
+      <section>
+        <span>标准环 {draft.unringed ? "" : "*"}</span>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!draft.unringed}
+            onChange={(e) => set("unringed", e.target.checked)}
+          />
+          此鸽无环号
+        </label>
+      </section>
+      {!draft.unringed && (
+        <>
+          <div className="ring">
+            {divided ? (
+              ["年份", "地区码", "流水号"].map((label, i) => (
+                <input
+                  key={label}
+                  aria-label={label}
+                  placeholder={label}
+                  inputMode="numeric"
+                  required
+                  pattern={["[0-9]{4}", "[0-9]{2}", "[0-9]+"][i]}
+                  maxLength={[4, 2, 32][i]}
+                  value={parts[i] || ""}
+                  onPaste={(e) => {
+                    if (paste(e.clipboardData.getData("text")))
+                      e.preventDefault();
+                  }}
+                  onChange={(e) =>
+                    set(
+                      "ring",
+                      [0, 1, 2]
+                        .map((j) => (i === j ? e.target.value : parts[j] || ""))
+                        .join("-"),
+                    )
+                  }
+                />
+              ))
+            ) : (
+              <input
+                aria-label="标准环"
+                name="ring"
+                required
+                maxLength={64}
+                value={draft.ring || ""}
+                placeholder="输入或粘贴完整环号"
+                onChange={(e) => set("ring", e.target.value)}
+              />
+            )}
+          </div>
+          {draft.country === "中国" && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                if (divided) toggle(false);
+                else if (!draft.ring) toggle(true);
+                else if (!paste(draft.ring))
+                  alert("请填写可拆分的中国标准环号");
+              }}
+            >
+              {divided ? "切换完整环号输入" : "切换三段输入"}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+function App() {
+  const [book, update] = useState({ rows: [], rev: 0 }),
+    [id, select] = useState(null),
+    [tab, switchTab] = useState(0),
+    [modal, show] = useState(""),
+    [d, edit] = useState({}),
+    [err, warn] = useState(""),
+    [busy, lock] = useState(false),
+    [filters, filter] = useState({}),
+    [photos, picture] = useState({}),
+    [changes, change] = useState({}),
+    [zoom, enlarge] = useState(""),
+    [path, branch] = useState(""),
+    [index, position] = useState(-1);
+  const rows = book.rows,
+    b = byId(rows, id),
+    birds = rows.filter((x) => !x.stub),
+    lofts = [...new Set(birds.map((x) => x.loft).filter(Boolean))],
+    next = Math.max(book.rev, ...rows.map((x) => x.id)) + 1;
+  const kind = tabs[tab],
+    events = b?.[kind] || [];
   useEffect(() => {
-    load();
+    load()
+      .then(update)
+      .catch((e) => warn(e.message));
   }, []);
-  function open(b) {
-    warn("");
-    edit(b);
+  useEffect(() => {
+    let active = true;
+    picture({});
+    if (b)
+      slots.forEach((_, i) => {
+        if (b.photos?.[i])
+          request("photo/" + id + "/" + i)
+            .then((v) => {
+              if (active) picture((p) => ({ ...p, [i]: v }));
+            })
+            .catch(() => warn("照片读取失败"));
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, b?.photos]);
+  function set(k, v) {
+    edit((old) => ({ ...old, [k]: v }));
   }
-  async function save(remove = false) {
-    if (
-      busy ||
-      (remove &&
-        !confirm("确定删除 " + draft.ring + " 的档案？删除后无法恢复。"))
-    )
-      return;
+  function open(mode, item = {}, p = "", i = -1) {
+    edit(item);
+    show(mode);
+    branch(p);
+    position(i);
+    warn("");
+    change({});
+  }
+  function close() {
+    if (!busy) open("");
+  }
+  function go(value) {
+    select(value);
+    switchTab(0);
+    warn("");
+    window.scrollTo(0, 0);
+  }
+  window.goBack = () => {
+    if (zoom) enlarge("");
+    else if (modal) close();
+    else if (b) go(null);
+    else return false;
+    return true;
+  };
+  async function save(all, target = id, images = {}) {
+    if (busy) return;
     lock(true);
     warn("");
     try {
-      await api(
-        draft.id ? "/" + draft.id : "",
-        remove ? "DELETE" : draft.id ? "PUT" : "POST",
-        remove ? undefined : draft,
-      );
-      open(null);
-      search("");
-      filter("全部");
-      await load();
+      const kept = new Set(all.map((x) => x.id));
+      const rev = await request("save", {
+        rev: book.rev,
+        rows: all.filter((x) => !rows.includes(x)),
+        deleted: rows.filter((x) => !kept.has(x.id)).map((x) => x.id),
+        images,
+      });
+      update({ rows: all, rev });
+      open("");
+      if (id !== target) {
+        go(target);
+        filter({});
+      }
     } catch (e) {
       warn(e.message);
     } finally {
       lock(false);
     }
   }
-  const shown =
-    rows?.filter(
-      (b) =>
-        (sex === "全部" || (b.sex || "未定") === sex) &&
-        [b.ring, b.name, b.father, b.mother].some((v) =>
-          v.toLowerCase().includes(query.trim().toLowerCase()),
-        ),
-    ) || [];
+  function replace(item) {
+    return rows.map((r) => (r.id === item.id ? item : r));
+  }
+  function remove() {
+    if (rows.some((x) => x.f === id || x.m === id))
+      return warn("这羽鸽子已被其他血统引用，请先解除关联");
+    if (
+      confirm("删除 " + caption(b) + " 和它的照片、作育、训赛记录？无法恢复。")
+    )
+      save(prune(rows.filter((x) => x.id !== id)), null);
+  }
+  function eventSave(list) {
+    save(replace({ ...b, [kind]: list }));
+  }
+  function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    try {
+      if (modal === "档案") {
+        const item = {
+          ...d,
+          id: d.id || next,
+          ring: d.unringed ? "" : d.ring?.trim().toUpperCase(),
+          legacy: false,
+        };
+        for (const k of Object.keys(titles))
+          if (typeof item[k] === "string") item[k] = item[k].trim();
+        validate(item, rows);
+        const images = {};
+        item.photos = { ...item.photos };
+        for (const [slot, value] of Object.entries(changes)) {
+          images[item.id + "/" + slot] = value;
+          item.photos[slot] = !!value;
+        }
+        return save(d.id ? replace(item) : [...rows, item], item.id, images);
+      }
+      if (modal === "血统") {
+        let all = rows,
+          link = Number(d.link);
+        if (d.mode === "新建") {
+          const item = {
+            id: next,
+            ring: d.ring?.trim() || "",
+            unringed: !d.ring?.trim(),
+            name: d.name?.trim(),
+            sex: path.endsWith("f") ? "雄" : "雌",
+            country: d.country?.trim() || "中国",
+            category: d.category,
+            status: "存棚",
+          };
+          if (!item.name && !item.ring) throw Error("请填写祖先昵称或标准环");
+          validate(item, rows);
+          all = [...rows, item];
+          link = next;
+        }
+        if (!link) throw Error("请选择档案");
+        return save(lineage(all, b, path, link));
+      }
+      if (modal === "状态") return save(replace({ ...b, status: d.status }));
+      if (modal === "鸽舍")
+        return save(replace({ ...b, loft: d.loft?.trim() }));
+      const list = events.slice();
+      if (index < 0) list.push(d);
+      else list[index] = d;
+      eventSave(list.sort((x, y) => y.date.localeCompare(x.date)));
+    } catch (ex) {
+      warn(ex.message);
+    }
+  }
+  function field(key, label, choices, must = false, strict = false) {
+    const props = {
+      name: key,
+      value: d[key] ?? "",
+      onChange: (e) => set(key, e.target.value),
+      required: must,
+    };
+    const date = key === "born" || key === "date";
+    return (
+      <label key={key} className={key === "notes" ? "wide" : ""}>
+        {label}
+        {must ? " *" : ""}
+        {strict ? (
+          <select {...props}>
+            <option value="">请选择</option>
+            <Options items={choices} />
+          </select>
+        ) : key === "notes" ? (
+          <textarea {...props} maxLength={2000} />
+        ) : (
+          <input
+            {...props}
+            type={date ? "date" : key === "km" ? "number" : "text"}
+            step="any"
+            min={key === "km" ? 0 : undefined}
+            max={date ? today() : undefined}
+            list={choices ? "list-" + key : undefined}
+            maxLength={key === "young" ? 500 : 64}
+          />
+        )}
+        {choices && !strict && (
+          <datalist id={"list-" + key}>
+            <Options items={choices} />
+          </datalist>
+        )}
+      </label>
+    );
+  }
+  const visible = birds
+    .filter(
+      (x) =>
+        ["category", "status", "sex", "loft"].every(
+          (k) =>
+            !filters[k] || (x[k] || (k === "sex" ? "未定" : "")) === filters[k],
+        ) &&
+        [
+          number(x),
+          x.name,
+          x.extra,
+          detail(rows, x, "father"),
+          detail(rows, x, "mother"),
+        ].some((s) => compact(s).includes(compact(filters.q))),
+    )
+    .reverse();
+  function adjust(k, v) {
+    filter({ ...filters, [k]: v });
+  }
+  function ancestor(p) {
+    const owner = parent(rows, b, p.slice(0, -1)),
+      side = p.endsWith("f") ? "father" : "mother";
+    if (
+      owner &&
+      owner.id !== b.id &&
+      !owner.stub &&
+      !confirm("该祖先被多个档案共用，修改会同步影响其他血统，继续吗？")
+    )
+      return;
+    const old = parent(rows, b, p);
+    open(
+      "血统",
+      {
+        mode: "已有",
+        link: old?.stub ? "" : old?.id,
+        ring: owner?.[side] || "",
+        country: "中国",
+      },
+      p,
+    );
+  }
+  const cover = slots.map((_, i) => photos[i]).find(Boolean);
+  const current = parent(rows, b, path);
   return (
     <>
       <header>
@@ -129,187 +437,481 @@ function App() {
         </div>
       </header>
       <main>
-        <section>
-          <h1>
-            我的信鸽 <small>{rows?.length ?? "–"} 羽</small>
-          </h1>
-          {rows?.length > 0 && (
-            <button className="primary" onClick={() => open({})}>
-              <Plus />
-              添加信鸽
-            </button>
-          )}
-        </section>
-        <article>
-          <nav>
-            <div className="tabs">
-              {["全部", "雄", "雌", "未定"].map((s) => (
-                <button
-                  key={s}
-                  className={sex === s ? "active" : ""}
-                  onClick={() => filter(s)}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-            <div className="search">
-              <Search size={18} />
-              <input
-                type="search"
-                placeholder="搜索足环号、鸽名或父母环号"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-              />
-            </div>
-          </nav>
-          {!draft && error ? (
-            <p role="alert">{error}</p>
-          ) : !rows ? (
-            <p>正在读取档案…</p>
-          ) : !shown.length ? (
-            <aside>
-              {!rows.length ? (
+        {!modal && err && <p role="alert">{err}</p>}
+        {!b ? (
+          <>
+            <section>
+              <h1>
+                我的信鸽 <small>{birds.length} 羽</small>
+              </h1>
+              <button
+                className="primary"
+                disabled={!book.rev}
+                onClick={() =>
+                  open("档案", { country: "中国", status: "存棚", sex: "未定" })
+                }
+              >
+                <Plus />
+                添加信鸽
+              </button>
+            </section>
+            <article>
+              <div className="filters">
+                <div className="search">
+                  <Search />
+                  <input
+                    type="search"
+                    placeholder="搜索环号、副环、昵称或父母环号"
+                    value={filters.q || ""}
+                    onChange={(e) => adjust("q", e.target.value)}
+                  />
+                </div>
+                {Object.entries({
+                  sex: options.sex,
+                  category: types,
+                  status: states,
+                  loft: lofts,
+                }).map(([k, list]) => (
+                  <select
+                    aria-label={titles[k] || "状态"}
+                    key={k}
+                    value={filters[k] || ""}
+                    onChange={(e) => adjust(k, e.target.value)}
+                  >
+                    <option value="">{titles[k] || "状态"} · 全部</option>
+                    <Options items={list} />
+                  </select>
+                ))}
+                <button onClick={() => filter({})}>重置</button>
+              </div>
+              {visible.length ? (
                 <>
-                  <Portrait />
-                  <h2>添加第一羽信鸽</h2>
-                  <p>填写足环号即可建档，其他信息随时可以补充。</p>
-                  <button className="primary" onClick={() => open({})}>
-                    <Plus />
-                    添加信鸽
-                  </button>
+                  <div className="row labels">
+                    <span>标准环 / 昵称</span>
+                    <span>性别</span>
+                    <span>类别</span>
+                    <span>所在鸽舍</span>
+                    <span>状态</span>
+                  </div>
+                  {visible.map((x) => (
+                    <button className="row" key={x.id} onClick={() => go(x.id)}>
+                      <span>
+                        <strong>{number(x)}</strong>
+                        <em>{x.name}</em>
+                      </span>
+                      <span>{x.sex || "未定"}</span>
+                      <span>{x.category || "待补"}</span>
+                      <span>{x.loft || "—"}</span>
+                      <span className="state">{x.status}</span>
+                      <ChevronRight />
+                    </button>
+                  ))}
                 </>
               ) : (
-                <>
-                  <p>没有匹配的信鸽</p>
+                <aside>
+                  <Portrait />
+                  <h2>{birds.length ? "没有匹配的信鸽" : "添加第一羽信鸽"}</h2>
+                  <p>
+                    {birds.length
+                      ? "试试其他关键词或重置筛选"
+                      : "有环可分段录入，无环也能建档。"}
+                  </p>
+                </aside>
+              )}
+            </article>
+          </>
+        ) : (
+          <>
+            <section className="headline">
+              <button onClick={() => go(null)}>
+                <ArrowLeft />
+                返回
+              </button>
+              <h2>{caption(b)}</h2>
+              <button
+                className="primary"
+                onClick={() =>
+                  open("档案", {
+                    ...b,
+                    country: b.country || "中国",
+                    sex: b.sex || "未定",
+                  })
+                }
+              >
+                <Pencil />
+                修改信息
+              </button>
+            </section>
+            <article>
+              <div className="switch">
+                {tabs.map((t, i) => (
                   <button
+                    key={t}
+                    className={i === tab ? "active" : ""}
                     onClick={() => {
-                      filter("全部");
-                      search("");
+                      switchTab(i);
+                      warn("");
                     }}
                   >
-                    清空筛选
+                    {t}
                   </button>
-                </>
-              )}
-            </aside>
-          ) : (
-            <>
-              <div className="row labels">
-                <span>足环号 / 鸽名</span>
-                <span>性别</span>
-                <span>羽色</span>
-                <span>眼砂</span>
-                <span>出壳日期</span>
+                ))}
               </div>
-              {shown.map((b) => (
-                <button className="row" key={b.id} onClick={() => open(b)}>
-                  <span>
-                    <strong>{b.ring}</strong>
-                    {b.name && <em>{b.name}</em>}
-                  </span>
-                  <span>{b.sex || "未定"}</span>
-                  <span>{b.color || "—"}</span>
-                  <span>{b.eye || "—"}</span>
-                  <span>{b.born || "—"}</span>
-                  <ChevronRight size={18} />
-                </button>
-              ))}
-            </>
-          )}
-        </article>
+              {tab === 0 ? (
+                <div className="info">
+                  <div>
+                    {cover ? (
+                      <button className="cover" onClick={() => enlarge(cover)}>
+                        <img src={cover} />
+                      </button>
+                    ) : (
+                      <aside>
+                        <Portrait />
+                      </aside>
+                    )}
+                    <div className="thumbs">
+                      {slots.map(
+                        (s, i) =>
+                          photos[i] && (
+                            <button key={s} onClick={() => enlarge(photos[i])}>
+                              <img src={photos[i]} />
+                              {s}
+                            </button>
+                          ),
+                      )}
+                    </div>
+                    <button
+                      className="state"
+                      onClick={() => open("状态", { status: b.status })}
+                    >
+                      状态 · {b.status} <ChevronRight />
+                    </button>
+                  </div>
+                  <dl>
+                    {Object.entries(titles).map(([k, title]) => (
+                      <React.Fragment key={k}>
+                        <dt>{title}</dt>
+                        <dd>
+                          {k === "loft" ? (
+                            <button
+                              className="link"
+                              onClick={() => open("鸽舍", { loft: b.loft })}
+                            >
+                              {b.loft || "添加鸽舍"} <Pencil />
+                            </button>
+                          ) : (
+                            detail(rows, b, k) || "未填写"
+                          )}
+                        </dd>
+                      </React.Fragment>
+                    ))}
+                  </dl>
+                  <button className="danger" onClick={remove}>
+                    <Trash2 />
+                    删除档案
+                  </button>
+                </div>
+              ) : tab === 1 ? (
+                <div className="pane">
+                  <section>
+                    <h2>三代血统</h2>
+                    <button
+                      className="primary"
+                      onClick={() => pedigree(rows, b)}
+                    >
+                      <Download />
+                      生成血统书
+                    </button>
+                  </section>
+                  <p>点选位置可添加或修改血统</p>
+                  <div className="tree">
+                    {paths.map((p, i) => {
+                      const r = parent(rows, b, p),
+                        raw = parent(rows, b, p.slice(0, -1))?.[
+                          p.endsWith("f") ? "father" : "mother"
+                        ];
+                      const n = 2 ** (3 - p.length);
+                      return (
+                        <button
+                          key={p}
+                          onClick={() => ancestor(p)}
+                          style={{
+                            gridColumn: p.length,
+                            gridRow:
+                              1 +
+                              (i + 2 - 2 ** p.length) * n * 2 +
+                              "/ span " +
+                              2 * n,
+                          }}
+                        >
+                          <small>{branches[i]}</small>
+                          {r && !r.stub ? caption(r) : raw || "＋ 添加"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="pane">
+                  <section>
+                    <h2>{kind}记录</h2>
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        open(kind, {
+                          date: today(),
+                          ...(tab === 3 ? { type: "训练" } : {}),
+                        })
+                      }
+                    >
+                      <Plus />
+                      添加{kind}
+                    </button>
+                  </section>
+                  {!events.length ? (
+                    <aside>
+                      <Portrait />
+                      <p>还没有{kind}记录</p>
+                    </aside>
+                  ) : (
+                    events.map((ev, i) => (
+                      <button
+                        className="entry"
+                        key={i}
+                        onClick={() => open(kind, ev, "", i)}
+                      >
+                        <strong>
+                          {ev.date} {ev.type}
+                        </strong>
+                        <span>
+                          {Object.entries(eventFields[kind])
+                            .slice(tab === 3 ? 2 : 1)
+                            .map(([k, t]) => (ev[k] ? t + " " + ev[k] : ""))
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                        <ChevronRight />
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </article>
+          </>
+        )}
       </main>
-      {draft && (
+      {modal && (
         <dialog
           ref={(el) => {
             if (el && !el.open) el.showModal();
           }}
           onCancel={(e) => {
             e.preventDefault();
-            if (!busy) open(null);
+            close();
           }}
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              save();
-            }}
-          >
+          <form onSubmit={submit}>
             <section>
-              <h2>{draft.id ? "信鸽档案" : "添加信鸽"}</h2>
+              <h2>
+                {modal === "档案"
+                  ? d.id
+                    ? "修改信息"
+                    : "添加信鸽"
+                  : modal === "血统"
+                    ? branches[paths.indexOf(path)]
+                    : modal}
+              </h2>
               <button
                 type="button"
                 aria-label="关闭"
                 disabled={busy}
-                onClick={() => open(null)}
+                onClick={close}
               >
                 <X />
               </button>
             </section>
             <div className="fields">
-              {Object.entries(fields).map(([key, title]) => {
-                const props = {
-                  value: draft[key] || "",
-                  onChange: (e) => edit({ ...draft, [key]: e.target.value }),
-                  name: key,
-                };
-                return (
-                  <label key={key}>
-                    {title}
-                    {key === "ring" && <b> *</b>}
-                    {key === "notes" ? (
-                      <textarea {...props} maxLength={2000} />
-                    ) : key === "sex" ? (
-                      <select {...props}>
-                        <option value="">未定</option>
-                        <option>雄</option>
-                        <option>雌</option>
-                      </select>
+              {modal === "档案" ? (
+                <>
+                  {field("country", titles.country, options.country, true)}
+                  {field("category", "类别", types, true, true)}
+                  <Ring draft={d} set={set} />
+                  {[
+                    "extra",
+                    "name",
+                    "sex",
+                    "born",
+                    "color",
+                    "eye",
+                    "source",
+                    "loft",
+                    "father",
+                    "mother",
+                    "notes",
+                  ].map((k) =>
+                    (k === "father" && d.f) || (k === "mother" && d.m) ? (
+                      <div key={k}>
+                        {titles[k]}
+                        <p>{detail(rows, d, k)}（在血统页修改）</p>
+                      </div>
                     ) : (
-                      <input
-                        {...props}
-                        required={key === "ring"}
-                        maxLength={64}
-                        placeholder={
-                          key === "ring" ? "例如 2026-01-1234567" : ""
-                        }
-                        type={key === "born" ? "date" : "text"}
-                        list={choices[key] ? key : undefined}
-                      />
-                    )}
-                    {choices[key] && (
-                      <datalist id={key}>
-                        {choices[key].map((v) => (
-                          <option key={v}>{v}</option>
-                        ))}
-                      </datalist>
-                    )}
-                  </label>
-                );
-              })}
+                      field(
+                        k,
+                        titles[k],
+                        k === "loft" ? lofts : options[k],
+                        false,
+                        k === "sex",
+                      )
+                    ),
+                  )}
+                  <div className="wide">照片 · 点击选择或替换</div>
+                  <div className="wide slots">
+                    {slots.map((s, i) => {
+                      const url = changes[i] ?? photos[i];
+                      return (
+                        <div key={s}>
+                          <label>
+                            {url ? <img src={url} /> : <Camera />}
+                            {s}
+                            <input
+                              aria-label={s}
+                              type="file"
+                              accept="image/*"
+                              disabled={busy}
+                              onChange={async (e) => {
+                                const file = e.target.files[0];
+                                e.target.value = "";
+                                if (!file) return;
+                                lock(true);
+                                warn("");
+                                try {
+                                  const image = await resize(file);
+                                  change((old) => ({ ...old, [i]: image }));
+                                } catch (ex) {
+                                  warn(ex.message);
+                                } finally {
+                                  lock(false);
+                                }
+                              }}
+                            />
+                          </label>
+                          {url && (
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => change({ ...changes, [i]: "" })}
+                            >
+                              移除
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : modal === "血统" ? (
+                <>
+                  {field("mode", "关联方式", ["已有", "新建"], true, true)}
+                  {d.mode === "新建" ? (
+                    <>
+                      {field("country", "国家/地区", options.country, true)}
+                      {field("category", "类别", types, true, true)}
+                      {field("ring", "标准环")}
+                      {field("name", "昵称")}
+                    </>
+                  ) : (
+                    <label>
+                      选择已有档案
+                      <select
+                        name="link"
+                        value={d.link || ""}
+                        onChange={(e) => set("link", e.target.value)}
+                      >
+                        <option value="">请选择</option>
+                        {birds
+                          .filter((x) => x.id !== id)
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {caption(x)}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {current && !current.stub && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        close();
+                        go(current.id);
+                      }}
+                    >
+                      查看祖先档案
+                    </button>
+                  )}
+                  {(current || d.ring) && (
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => {
+                        if (confirm("解除这一分支的关联？原档案会保留。"))
+                          save(lineage(rows, b, path, null, true));
+                      }}
+                    >
+                      解除关联
+                    </button>
+                  )}
+                </>
+              ) : modal === "状态" ? (
+                field("status", "当前状态", states, true, true)
+              ) : modal === "鸽舍" ? (
+                field("loft", "选择或输入鸽舍名称", lofts)
+              ) : (
+                Object.entries(eventFields[modal]).map(([k, t]) =>
+                  field(
+                    k,
+                    t,
+                    k === "type"
+                      ? ["训练", "比赛"]
+                      : k === "mate"
+                        ? birds.filter((x) => x.id !== id).map(caption)
+                        : null,
+                    ["date", "type"].includes(k),
+                    k === "type",
+                  ),
+                )
+              )}
             </div>
-            {error && <p role="alert">{error}</p>}
             <footer>
-              {draft.id && (
+              {err && <p role="alert">{err}</p>}
+              {index >= 0 && (
                 <button
                   type="button"
                   className="danger"
                   disabled={busy}
-                  onClick={() => save(true)}
+                  onClick={() => {
+                    if (confirm("删除本次记录？"))
+                      eventSave(events.filter((_, i) => i !== index));
+                  }}
                 >
-                  <Trash2 size={17} />
                   删除
                 </button>
               )}
-              <button disabled={busy} type="button" onClick={() => open(null)}>
+              <button type="button" disabled={busy} onClick={close}>
                 取消
               </button>
               <button className="primary" disabled={busy}>
-                保存档案
+                {busy ? "处理中…" : "保存"}
               </button>
             </footer>
           </form>
         </dialog>
+      )}
+      {zoom && (
+        <button className="zoom" onClick={() => enlarge("")}>
+          <img src={zoom} />
+          <X />
+        </button>
       )}
     </>
   );

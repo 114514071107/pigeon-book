@@ -1,25 +1,24 @@
-# 归羽鸽档
+# 归羽鸽档 2.0
 
-只需足环号即可建档。点列表中的档案可查看、修改或删除。支持用鸽名、本鸽或父母鸽足环号检索，按性别筛选。父母足环号是独立记录的文本，修改本鸽号码不会联动修改其他档案。
+用 Android 或 Windows 离线管理信鸽。每台设备独立保存档案和照片，无需账号和数据库服务，两端不会同步。
 
-## 安卓使用
+## 建档与查询
 
-在 Android 8.0 或更高版本的手机上安装 Guiyu.apk，需要支持现代网页功能的 Android System WebView。应用离线运行，未声明联网权限。SQLite 数据保存在应用私有目录。卸载或清除应用数据会丢失档案，本版没有导出或云端恢复功能。更新请使用同一签名覆盖安装。已在 Android 11 模拟器验证。
+1. 点“添加信鸽”，选择国家或地区和类别。中国标准环可分三段输入，也可以粘贴完整号码。勾选“此鸽无环号”即可先建档，日后在原档案取消勾选后补环。
+2. 补充副环、昵称、性别、出壳日期、羽色、眼砂、来源、鸽舍、父母环号及简介。全身、眼睛、翅膀、其他各存一张压缩副本，保留自己的原图。
+3. 按环号、副环、昵称或父母环号查找，配合性别、类别、状态、鸽舍筛选。点入详情可更新鸽舍或切换存棚、转让、丢失、死亡、外借。
+4. 血统页可在 14 个祖先位置关联已有鸽或新建档案。父母环号文本不会自动绑定。关联后按档案编号追踪，共享祖先的修改会影响所有相关分支。修改血统后点“生成血统书”另存一页 PDF。
+5. 在作育页登记日期、配偶、子代和备注。在训赛页分别记录训练、比赛的日期、地点、距离、用时、名次和备注。点记录可更正或删除。记录里的名称为手工登记，不会改写血统关系。
 
-## Windows 使用
+## 安装与升级
 
-完整解压 Windows 便携包到可写文件夹，双击 start.cmd。请保留运行窗口，浏览器访问 http://127.0.0.1:8788/ 。若已启动，直接打开该地址。关闭窗口可停止服务。程序只监听本机。退出后复制 data/pigeons.db 到安全位置即可备份。升级时请保留 data 文件夹。
-手机与电脑各自存储，不会同步。
+- **Android** 需要 Android 8.0 及以上和可用的现代 Android System WebView。直接安装 Guiyu.apk，旧版请使用相同签名覆盖安装。不要卸载旧版或清除应用数据。SQLite 位于应用私有目录，血统书 PDF 无法作为数据库备份。本版无整库导出或云恢复。
+- **Windows x64** 将便携包完整解压到可写文件夹，双击 start.cmd，保留运行窗口。浏览器地址为 http://127.0.0.1:8788/ 。关闭窗口停止服务。升级前先关闭旧版并备份 data 文件夹。将旧 data 文件夹复制到新版 start.cmd 旁边，再启动新版。
+- 首次打开时自动迁移旧档案，保留原环号、父母文本和备注。旧类别显示待补，修改时需选定类别并核对地区。升级后请勿交替运行新旧版本。
 
-## 开发
+## 开发与验证
 
-前端使用 React、Lucide 和 esbuild。Node 22 下运行 npm ci 和 npm run build。Windows 使用 OpenJDK 25、Gson 2.12.1 和 Xerial SQLite JDBC 3.50.3.0。源码包在项目根目录运行 build-windows.ps1 生成 portable 目录。启动后可用本机 Chrome 和 npm test 验证新增、重复号、修改、查询、删除等流程，测试会写入再删除一条随机编号记录。
-
-安卓使用 Java Activity、系统 WebView 和系统 SQLite。将 Android SDK Build Tools 35 的内容放在 sdk/android-15，将 API 35 的 android.jar 放在 sdk/android-35，运行 build-android.ps1。首次构建自动生成签名，请妥善保管 keys 目录，避免对外分享。源码压缩包不包含签名密钥，使用新密钥无法直接覆盖原签名安装包。
-
-## 从 Git 构建
-
-使用 Windows、Node.js 22、JDK 25 和 PowerShell。在仓库根目录执行以下命令。Windows 脚本会从 Maven Central 下载缺少的依赖并检查 SHA-256。
+Windows 开发环境使用 Node.js 22、JDK 25 和 PowerShell。在仓库根目录执行以下命令。Windows 构建脚本从 Maven Central 下载缺少的驱动和 Gson，并校验 SHA-256。
 
 ~~~powershell
 npm.cmd ci
@@ -28,10 +27,12 @@ npm.cmd run build
 .\start.cmd
 ~~~
 
-构建安卓包时，先完成上面的前两条命令并按开发说明配置 SDK，再执行 Windows PowerShell 脚本 build-android.ps1。生成文件为 Guiyu.apk。私钥和签名密码仅保存在本机 keys 目录，请单独安全备份，避免上传到 Git。
+构建安卓包时，将 Android SDK Build Tools 35 内容放在 sdk/android-15，将 API 35 的 android.jar 放在 sdk/android-35。先完成前端构建，再执行 build-android.ps1。首次构建自动生成签名，须单独安全备份 keys 目录。源码不含私钥，新签名无法直接覆盖现有安装。
+
+在隔离的测试目录启动 Windows 程序后，另开终端执行 npm.cmd test。测试使用 Chrome，写入临时档案和图片，验证重复环、组合筛选、补全祖先、循环拦截、PDF、作育训赛和删除保护。可通过 PORT 环境变量指定测试服务端口。请勿在正式档案库上运行。
 
 ## 版本与来源
 
-首版标签为 v1.0.0。请参阅[开源组件、用途及许可](THIRD_PARTY.md)。
+[需求规格及任务](https://github.com/114514071107/pigeon-book/issues/1) · [开源组件与许可](THIRD_PARTY.md)
 
 <img src="Android-preview.png" width="300" alt="安卓档案首页">

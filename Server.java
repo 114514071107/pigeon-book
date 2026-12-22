@@ -1,5 +1,6 @@
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import cn.guiyu.pigeonbook.ArchiveRules;
 import com.google.gson.*;
 import com.sun.net.httpserver.*;
 import java.net.*;
@@ -10,18 +11,6 @@ import java.util.*;
 
 public class Server {
   static final Gson json = new Gson();
-
-  record Bird(
-      Long id,
-      String ring,
-      String name,
-      String sex,
-      String color,
-      String eye,
-      String born,
-      String father,
-      String mother,
-      String notes) {}
 
   static String env(String key, String fallback) {
     return System.getenv().getOrDefault(key, fallback);
@@ -39,114 +28,118 @@ public class Server {
     x.getResponseBody().write(bytes);
   }
 
-  static String clean(String s, int max) {
-    s = s == null ? "" : s.strip();
-    if (s.length() > max) throw new IllegalArgumentException();
-    return s;
+  static String field(JsonObject row, String key) {
+    return row.has(key) && !row.get(key).isJsonNull() ? row.get(key).getAsString() : "";
   }
 
-  static String ring(String s) {
-    return clean(s, 64).toUpperCase(Locale.ROOT).replaceAll("\\s+", "");
+  static long ref(JsonObject row, String k) {
+    return row.has(k) ? row.get(k).getAsLong() : 0;
   }
 
   static void api(HttpExchange x) throws Exception {
     String path = x.getRequestURI().getPath();
-    String method = x.getRequestMethod();
-    boolean item = path.matches("/api/birds/[1-9][0-9]*");
-    boolean list = path.equals("/api/birds");
-    if (!(list && Set.of("GET", "POST").contains(method)
-        || item && Set.of("PUT", "DELETE").contains(method))) {
-      send(x, 404, "地址无效");
-      return;
-    }
-    if (!method.equals("GET")
-        && !"application/json".equalsIgnoreCase(x.getRequestHeaders().getFirst("Content-Type"))) {
-      send(x, 415, "需要 JSON");
-      return;
-    }
-    try (Connection c = db()) {
-      if (method.equals("GET")) {
-        List<Bird> result = new ArrayList<>();
-        try (var st = c.createStatement();
-            var r = st.executeQuery("select * from birds order by id desc")) {
-          while (r.next())
-            result.add(
-                new Bird(
-                    r.getLong("id"),
-                    r.getString("ring"),
-                    r.getString("nickname"),
-                    r.getString("sex"),
-                    r.getString("color"),
-                    r.getString("eye"),
-                    r.getString("born"),
-                    r.getString("father"),
-                    r.getString("mother"),
-                    r.getString("notes")));
+    try (var c = db();
+        var st = c.createStatement()) {
+      if (x.getRequestMethod().equals("GET")) {
+        if (path.matches("/api/photo/[0-9]+/[0-3]")) {
+          try (var q = c.prepareStatement("SELECT image FROM photos WHERE keyname=?")) {
+            q.setString(1, path.substring(11));
+            var r = q.executeQuery();
+            send(x, 200, r.next() ? r.getString(1) : "");
+            return;
+          }
         }
-        send(x, 200, result);
-        return;
-      }
-      long id = item ? Long.parseLong(path.substring(path.lastIndexOf('/') + 1)) : 0;
-      String cols = "ring,nickname,sex,color,eye,born,father,mother,notes";
-      boolean delete = method.equals("DELETE");
-      String sql =
-          delete
-              ? "delete from birds where id=?"
-              : item
-                  ? "update birds set " + cols.replace(",", "=?,") + "=? where id=?"
-                  : "insert into birds (" + cols + ") values (?,?,?,?,?,?,?,?,?)";
-      try (var st = c.prepareStatement(sql)) {
-        int i = 1;
-        if (!delete) {
-          byte[] body = x.getRequestBody().readNBytes(32769);
-          if (body.length > 32768) {
-            send(x, 413, "内容过长");
-            return;
-          }
-          Bird b = json.fromJson(new String(body, UTF_8), Bird.class);
-          if (b == null) throw new IllegalArgumentException();
-          String number = ring(b.ring),
-              father = ring(b.father),
-              mother = ring(b.mother),
-              sex = clean(b.sex, 4),
-              born = clean(b.born, 10);
-          if (number.isBlank() || number.length() > 64) {
-            send(x, 400, "请填写有效足环号");
-            return;
-          }
-          if (number.equals(father)
-              || number.equals(mother)
-              || !father.isEmpty() && father.equals(mother)) {
-            send(x, 400, "本鸽和父母鸽的足环号不能相同");
-            return;
-          }
-          if (!Set.of("", "雄", "雌", "未定").contains(sex)) throw new IllegalArgumentException();
-          if (!born.isEmpty()
-              && (LocalDate.parse(born).isAfter(LocalDate.now())
-                  || born.compareTo("1000-01-01") < 0)) {
-            send(x, 400, "请检查出壳日期");
-            return;
-          }
-          for (String v :
-              new String[] {
-                number,
-                clean(b.name, 64),
-                sex,
-                clean(b.color, 64),
-                clean(b.eye, 64),
-                born.isEmpty() ? null : born,
-                father,
-                mother,
-                clean(b.notes, 2000)
-              }) st.setString(i++, v);
-        }
-        if (item) st.setLong(i, id);
-        if (st.executeUpdate() == 0) {
-          send(x, 404, "档案已不存在");
+        if (!path.equals("/api/archive")) {
+          send(x, 404, "未找到");
           return;
         }
-        send(x, 200, true);
+        c.setAutoCommit(false);
+        int rev = st.executeQuery("PRAGMA user_version").getInt(1);
+        var rows = new JsonArray();
+        if (rev == 0) {
+          var r =
+              st.executeQuery(
+                  "SELECT id,ring,nickname AS name,sex,color,eye,born,father,mother,notes FROM"
+                      + " birds");
+          while (r.next()) {
+            var b = new JsonObject();
+            b.addProperty("id", r.getLong(1));
+            for (int i = 2; i <= 10; i++)
+              b.addProperty(r.getMetaData().getColumnLabel(i), r.getString(i));
+            rows.add(b);
+          }
+        } else {
+          var r = st.executeQuery("SELECT doc FROM archive ORDER BY id");
+          while (r.next()) rows.add(JsonParser.parseString(r.getString(1)));
+        }
+        send(x, 200, Map.of("rev", rev, "rows", rows));
+        return;
       }
+      if (!path.equals("/api/archive")
+          || !x.getRequestMethod().equals("POST")
+          || !"application/json".equals(x.getRequestHeaders().getFirst("Content-Type"))) {
+        send(x, 400, "请求无效");
+        return;
+      }
+      byte[] raw = x.getRequestBody().readNBytes(16777217);
+      if (raw.length > 16777216) {
+        send(x, 413, "内容过大");
+        return;
+      }
+      var data = JsonParser.parseString(new String(raw, UTF_8)).getAsJsonObject();
+      c.setAutoCommit(false);
+      int rev = st.executeQuery("PRAGMA user_version").getInt(1);
+      if (rev != data.get("rev").getAsInt()) {
+        send(x, 409, "资料已更新，请刷新后重试");
+        return;
+      }
+      try (var put = c.prepareStatement("INSERT OR REPLACE INTO archive(id,doc) VALUES(?,?)");
+          var img =
+              c.prepareStatement("INSERT OR REPLACE INTO photos(keyname,image) VALUES(?,?)")) {
+        for (var v : data.getAsJsonArray("rows")) {
+          var row = v.getAsJsonObject();
+          put.setLong(1, row.get("id").getAsLong());
+          put.setString(2, row.toString());
+          put.executeUpdate();
+        }
+        for (var e : data.getAsJsonObject("images").entrySet()) {
+          if (!e.getKey().matches("[0-9]+/[0-3]")) throw new IllegalArgumentException();
+          img.setString(1, e.getKey());
+          img.setString(2, e.getValue().getAsString());
+          img.executeUpdate();
+        }
+        for (var v : data.getAsJsonArray("deleted")) {
+          long id = v.getAsLong();
+          st.executeUpdate("DELETE FROM archive WHERE id=" + id);
+          st.executeUpdate("DELETE FROM photos WHERE keyname LIKE '" + id + "/%'");
+        }
+      }
+      try {
+        ArchiveRules rules = new ArchiveRules();
+        try (var cursor = st.executeQuery("SELECT id,doc FROM archive ORDER BY id")) {
+          while (cursor.next()) {
+            JsonObject row = JsonParser.parseString(cursor.getString(2)).getAsJsonObject();
+            rules.add(
+                cursor.getLong(1),
+                field(row, "country"),
+                field(row, "ring"),
+                field(row, "category"),
+                Boolean.parseBoolean(field(row, "legacy")),
+                Boolean.parseBoolean(field(row, "stub")),
+                Boolean.parseBoolean(field(row, "unringed")),
+                ref(row, "f"),
+                ref(row, "m"),
+                field(row, "born"));
+          }
+        }
+        rules.verify();
+      } catch (IllegalArgumentException e) {
+        send(x, 409, e.getMessage());
+        return;
+      }
+      st.execute("PRAGMA user_version=" + (rev + 1));
+      c.commit();
+      send(x, 200, rev + 1);
     }
   }
 
@@ -154,6 +147,8 @@ public class Server {
     Files.createDirectories(Path.of("data"));
     try (var c = db();
         var st = c.createStatement()) {
+      st.execute("CREATE TABLE IF NOT EXISTS archive(id INTEGER PRIMARY KEY,doc TEXT NOT NULL)");
+      st.execute("CREATE TABLE IF NOT EXISTS photos(keyname TEXT PRIMARY KEY,image TEXT NOT NULL)");
       st.execute(
           "create table if not exists birds(id integer primary key autoincrement,ring varchar(64)"
               + " not null unique,nickname varchar(64),sex varchar(4),color varchar(64),eye"
@@ -220,4 +215,3 @@ public class Server {
     System.out.println("http://127.0.0.1:" + port);
   }
 }
-
