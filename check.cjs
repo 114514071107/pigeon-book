@@ -1,13 +1,13 @@
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-async function check() {
+async function check(url) {
   const browser = await chromium.launch({ channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 375, height: 720 } });
   page.setDefaultTimeout(4000);
   page.on("pageerror", (e) => console.error(e));
   page.on("dialog", (d) => d.accept());
-  const url = "http://127.0.0.1:" + (process.env.PORT || 8788);
+
   const seed = "TEST" + Date.now();
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
@@ -31,9 +31,12 @@ async function check() {
     await save();
   };
   try {
-    await page.goto(url);
+    await page.goto(url + "/");
     await create("A");
     await click("返回");
+    await page.locator(".loft-stats summary").click();
+    await page.locator(".loft-stats dl").waitFor();
+    await page.locator(".loft-stats summary").click();
     await create("B");
     await click("修改信息");
     await page.getByText("此鸽无环号").click();
@@ -112,6 +115,15 @@ async function check() {
     for (const type of ["作育", "训赛"]) {
       await click(type);
       await click("添加" + type);
+      if (type === "训赛") {
+        await fill("km", "120");
+        await fill("time", "01:30:00");
+        await page.getByText(/1333.33 米/).waitFor();
+      } else {
+        await page.selectOption("[name=mateId]", a);
+        await page.getByText(/直系血缘/).waitFor();
+        await page.selectOption("[name=mateId]", "");
+      }
       await fill("notes", seed + type);
       await save();
       await page.locator(".entry").click();
@@ -293,13 +305,11 @@ async function check() {
     const csvImport = async (text) => {
       await click("导入恢复");
       await click("CSV 批量导入");
-      await page
-        .locator(".exchange input")
-        .setInputFiles({
-          name: "birds.csv",
-          mimeType: "text/csv",
-          buffer: Buffer.from(text),
-        });
+      await page.locator(".exchange input").setInputFiles({
+        name: "birds.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(text),
+      });
     };
     const header = "标准环,昵称,类别,简介\r\n";
     const testRow = seed + '-007,青云,留种,"一行,\n二行"\r\n';
@@ -349,7 +359,9 @@ async function check() {
     await browser.close();
   }
 }
-check().catch((e) => {
-  console.error(e);
-  process.exitCode = 1;
-});
+require("./src/isolated.cjs")
+  .run(check)
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });

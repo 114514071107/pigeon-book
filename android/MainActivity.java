@@ -21,8 +21,8 @@ public class MainActivity extends Activity {
     return getPreferences(0).getString("folder", "");
   }
 
-  void mirror(Path file) throws Exception {
-    if (folder().isEmpty()) return;
+  boolean mirror(Path file) throws Exception {
+    if (folder().isEmpty()) return false;
     Uri tree = Uri.parse(folder());
     Uri parent =
         DocumentsContract.buildDocumentUriUsingTree(
@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     if (!java.util.Arrays.equals(
         Protection.verify(Files.newInputStream(file)),
         Protection.verify(getContentResolver().openInputStream(dest)))) throw new IOException();
+    return true;
   }
 
   @Override
@@ -47,9 +48,30 @@ public class MainActivity extends Activity {
             + " NULL,name TEXT,sex TEXT,color TEXT,eye TEXT,born TEXT,father TEXT,mother TEXT,notes"
             + " TEXT)");
     db.execSQL("CREATE TABLE IF NOT EXISTS archive(id INTEGER PRIMARY KEY,doc TEXT NOT NULL)");
-    db.execSQL("CREATE TABLE IF NOT EXISTS photos(keyname TEXT PRIMARY KEY,image TEXT NOT NULL)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS photos(keyname TEXT PRIMARY KEY,image BLOB NOT NULL)");
     try {
-      Protection.init(sql);
+      db.beginTransaction();
+      try {
+        Protection.init(sql);
+        Photos.migrate(
+            sql,
+            table -> {
+              long key = 0;
+              while (true) {
+                byte[] bytes;
+                try (Cursor row = db.rawQuery(Photos.next(table, key), null)) {
+                  if (!row.moveToFirst()) break;
+                  key = row.getLong(0);
+                  bytes = Photos.decode(row.getString(1));
+                }
+                db.execSQL(
+                    "UPDATE " + table + " SET image=? WHERE rowid=?", new Object[] {bytes, key});
+              }
+            });
+        db.setTransactionSuccessful();
+      } finally {
+        db.endTransaction();
+      }
     } catch (Exception bad) {
       throw new IllegalStateException(bad);
     }
@@ -58,6 +80,8 @@ public class MainActivity extends Activity {
             getFilesDir().toPath().resolve("Backups"),
             out -> writeArchive(out, true),
             this::mirror);
+    if (android.database.DatabaseUtils.queryNumEntries(db, "archive") > 0)
+      backups.changed(db.getVersion(), true);
     view = new WebView(this);
     view.getSettings().setJavaScriptEnabled(true);
     view.getSettings().setAllowFileAccess(false);
@@ -227,13 +251,14 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    backups.close();
     view.destroy();
     db.close();
     super.onDestroy();
   }
 
   // Use a separate connection so closing the activity cannot close the export cursor.
-  void writeArchive(OutputStream stream, boolean auto) throws Exception {
+  int writeArchive(OutputStream stream, boolean auto) throws Exception {
     try (SQLiteDatabase source =
             SQLiteDatabase.openDatabase(
                 getDatabasePath("pigeons.db").getPath(), null, SQLiteDatabase.OPEN_READWRITE);
@@ -251,15 +276,16 @@ public class MainActivity extends Activity {
         }
         out.write("],\"images\":{");
         try (Cursor images =
-            source.rawQuery("SELECT keyname,image FROM photos WHERE image <> ''", null)) {
+            source.rawQuery("SELECT keyname,image FROM photos WHERE length(image)>0", null)) {
           while (images.moveToNext()) {
             if (!images.isFirst()) out.write(',');
             out.write(JSONObject.quote(images.getString(0)));
             out.write(':');
-            out.write(JSONObject.quote(images.getString(1)));
+            out.write(JSONObject.quote(Photos.url(images.getBlob(1))));
           }
         }
         out.write("}}");
+        return source.getVersion();
       } finally {
         source.endTransaction();
       }
@@ -363,13 +389,16 @@ public class MainActivity extends Activity {
       try {
         if (path.startsWith("protection?")) {
           String op = path.substring(11);
+          if (op.equals("before")) backups.beforeImport();
           if (op.equals("backup")) backups.schedule(true);
           if (op.equals("reset")) getPreferences(0).edit().remove("folder").apply();
           JSONObject info =
               new JSONObject()
+                  .put("pending", backups.pending())
+                  .put("mirrored", backups.mirrored())
                   .put("files", new JSONArray(backups.files()))
                   .put("running", backups.running)
-                  .put("error", backups.error)
+                  .put("error", Photos.warning.isEmpty() ? backups.error : Photos.warning)
                   .put("local", "应用私有目录，卸载时会删除")
                   .put("external", Uri.decode(folder()));
           if (op.equals("details")) {
@@ -390,24 +419,32 @@ public class MainActivity extends Activity {
                 .put("size", sql.number(Protection.SIZE))
                 .put("free", getFilesDir().getUsableSpace());
           }
+          if (op.equals("audit")) info.put("audit", backups.audit());
           if (op.equals("check")) info.put("ok", db.isDatabaseIntegrityOk());
           return new JSONObject().put("data", info).toString();
         }
-        if (path.startsWith("photo/")) {
+        if (path.startsWith("photo/") || path.startsWith("thumb/")) {
           try (Cursor c =
               db.rawQuery(
-                  "SELECT image FROM photos WHERE keyname=?", new String[] {path.substring(6)})) {
-            return new JSONObject().put("data", c.moveToFirst() ? c.getString(0) : "").toString();
+                  "SELECT image FROM "
+                      + (path.startsWith("thumb/") ? "thumbnails" : "photos")
+                      + " WHERE keyname=?",
+                  new String[] {path.substring(6)})) {
+            return new JSONObject()
+                .put("data", c.moveToFirst() ? Photos.url(c.getBlob(0)) : "")
+                .toString();
           }
         }
         db.beginTransaction();
         try {
           int rev = db.getVersion();
-          if (path.equals("load")) {
+          if (path.equals("load") || path.startsWith("load?")) {
             JSONArray rows = new JSONArray();
             try (Cursor c =
                 db.rawQuery(
-                    rev == 0 ? "SELECT * FROM birds" : "SELECT doc FROM archive ORDER BY id",
+                    rev == 0
+                        ? "SELECT * FROM birds"
+                        : Photos.page(path.equals("load") ? null : path.substring(5)),
                     null)) {
               while (c.moveToNext()) {
                 if (rev != 0) {
@@ -432,6 +469,15 @@ public class MainActivity extends Activity {
           }
           JSONObject change = new JSONObject(body);
           if (change.getInt("rev") != rev) return error("资料已更新，请重启后重试");
+          if (change.has("thumbnail")) {
+            db.execSQL(
+                "INSERT OR REPLACE INTO thumbnails VALUES(?,?)",
+                new Object[] {
+                  change.getString("thumbnail"), Photos.decode(change.getString("value"))
+                });
+            db.setTransactionSuccessful();
+            return new JSONObject().put("data", rev).toString();
+          }
           String action = change.optString("restore");
           if (change.has("recover")) {
             Protection.recover(sql, change.getLong("recover"));
@@ -459,7 +505,7 @@ public class MainActivity extends Activity {
                 String key = keys.next();
                 db.execSQL(
                     "INSERT INTO incoming_photos VALUES(?,?)",
-                    new Object[] {key, images.getString(key)});
+                    new Object[] {key, Photos.decode(images.getString(key))});
               }
             }
             if (!changed) {
@@ -480,15 +526,17 @@ public class MainActivity extends Activity {
             java.util.Iterator<String> keys = images.keys();
             while (keys.hasNext()) {
               String key = keys.next();
+              db.delete("thumbnails", "keyname=?", new String[] {key});
               db.execSQL(
                   "INSERT OR REPLACE INTO photos(keyname,image) VALUES(?,?)",
-                  new Object[] {key, images.getString(key)});
+                  new Object[] {key, Photos.decode(images.getString(key))});
             }
             JSONArray deleted = change.getJSONArray("deleted");
             for (int i = 0; i < deleted.length(); i++) {
               String id = deleted.getString(i);
               if (change.has("trash")) Protection.keep(sql, rev, Long.parseLong(id));
               db.delete("archive", "id=?", new String[] {id});
+              db.delete("thumbnails", "keyname LIKE ?", new String[] {id + "/%"});
               db.delete("photos", "keyname LIKE ?", new String[] {id + "/%"});
             }
           }
@@ -496,6 +544,10 @@ public class MainActivity extends Activity {
           try (Cursor cursor = db.rawQuery("SELECT id,doc FROM archive ORDER BY id", null)) {
             while (cursor.moveToNext()) {
               JSONObject row = new JSONObject(cursor.getString(1));
+              JSONArray events = row.optJSONArray("作育");
+              if (events != null)
+                for (int i = 0; i < events.length(); i++)
+                  rules.mate(cursor.getLong(0), events.getJSONObject(i).optString("mateId"));
               rules.add(
                   cursor.getLong(0),
                   row.optString("country"),
@@ -515,7 +567,7 @@ public class MainActivity extends Activity {
           boolean backup = sql.number("SELECT count(*) FROM archive") > 0;
           db.setVersion(rev + 1);
           db.setTransactionSuccessful();
-          if (backup) view.post(() -> backups.schedule(false));
+          if (backup) view.post(() -> backups.changed(rev + 1, false));
           return new JSONObject().put("data", rev + 1).toString();
         } finally {
           db.endTransaction();

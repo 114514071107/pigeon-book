@@ -9,6 +9,7 @@
 !/ArchiveRules.java
 !/Restore.java
 !/Protection.java
+!/Photos.java
 !/src/
 !/index.html
 !/package*.json
@@ -31,3 +32,14 @@
 *.sqlite*
 .env*
 !/windows/
+
+!/.github/
+!/PRIVACY.md
+!/ARCHITECTURE.md
+!/CHANGELOG.md
+!/CONTRIBUTING.md
+!/SECURITY.md
+!/docs/
+/docs/*
+!/docs/directory.png
+!/docs/detail.png

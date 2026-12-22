@@ -26,8 +26,12 @@ async function run() {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/protection")
         return route.fulfill({ json: { files: [] } });
-      if (path === "/api/archive")
-        return route.fulfill({ json: { rows, rev: 1 } });
+      if (path === "/api/archive") {
+        const cursor = Number(new URL(route.request().url()).search.slice(1));
+        return route.fulfill({
+          json: { rows: rows.slice(cursor, cursor + 256), rev: 1 },
+        });
+      }
       return route.fulfill({
         path: path === "/" ? "index.html" : "dist" + path,
       });

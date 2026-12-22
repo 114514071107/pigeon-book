@@ -69,6 +69,68 @@ export function catalog(rows) {
   };
 }
 
+const LoftStats = memo(function LoftStats({ birds }) {
+  const [open, show] = React.useState(false);
+  const [loft, choose] = React.useState("");
+  const totals = useMemo(() => {
+    if (!open) return null;
+    const counts = {
+      在册: 0,
+      存棚: 0,
+      成鸽: 0,
+      幼鸽: 0,
+      雄: 0,
+      雌: 0,
+      未定: 0,
+      转让: 0,
+      外借: 0,
+      丢失: 0,
+      死亡: 0,
+    };
+    for (const row of birds) {
+      if (loft && row.loft !== loft) continue;
+      counts.在册++;
+      for (const value of [
+        row.sex || "未定",
+        row.stage || "成鸽",
+        row.status || "存棚",
+      ])
+        if (Object.hasOwnProperty.call(counts, value)) counts[value]++;
+    }
+    return counts;
+  }, [birds, open, loft]);
+  return (
+    <details
+      className="loft-stats"
+      onToggle={(e) => show(e.currentTarget.open)}
+    >
+      <summary>鸽舍统计</summary>
+      {totals && (
+        <>
+          <select
+            aria-label="统计鸽舍"
+            value={loft}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">全部鸽舍</option>
+            {[...new Set(birds.map((x) => x.loft).filter(Boolean))].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <dl>
+            {Object.entries(totals).map(([key, value]) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+    </details>
+  );
+});
+
 const Results = memo(function Results({ list, page, onSelect, onPage }) {
   const start = page * pageSize;
   const pages = Math.ceil(list.length / pageSize);
@@ -239,6 +301,7 @@ export const Directory = memo(function Directory({
         <h1>我的信鸽 {ready && <small>{birds.length} 羽</small>}</h1>
         {birds.length > 0 && add}
       </section>
+      {birds.length > 0 && <LoftStats birds={birds} />}
       <article className="directory">
         {!ready ? (
           <p role="status">正在读取档案…</p>

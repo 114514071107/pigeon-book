@@ -1,6 +1,7 @@
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import cn.guiyu.pigeonbook.ArchiveRules;
+import cn.guiyu.pigeonbook.Photos;
 import cn.guiyu.pigeonbook.Protection;
 import cn.guiyu.pigeonbook.Restore;
 import com.google.gson.*;
@@ -54,21 +55,21 @@ public class Server {
           dataDir.resolveSibling("Backups"),
           stream -> {
             try (var c = db()) {
-              writeJson(null, c, stream);
+              return writeJson(null, c, stream);
             }
           },
           file -> {
-            if (!Files.exists(folder)) return;
+            if (!Files.exists(folder)) return false;
             var dest = Path.of(Files.readString(folder).trim()).resolve(file.getFileName());
-            if (dest.toAbsolutePath().equals(file.toAbsolutePath())) return;
+            if (dest.toAbsolutePath().equals(file.toAbsolutePath())) return false;
             Files.copy(file, dest);
             if (!Arrays.equals(
                 Protection.verify(Files.newInputStream(file)),
                 Protection.verify(Files.newInputStream(dest)))) throw new java.io.IOException();
+            return true;
           });
 
-  static void writeJson(HttpExchange x, Connection c, java.io.OutputStream stream)
-      throws Exception {
+  static int writeJson(HttpExchange x, Connection c, java.io.OutputStream stream) throws Exception {
     c.setAutoCommit(false);
     try (var st = c.createStatement()) {
       int rev = st.executeQuery("PRAGMA user_version").getInt(1);
@@ -76,7 +77,7 @@ public class Server {
         throw new java.io.EOFException();
       if (rev == 0) {
         send(x, 409, "请等待档案加载完成");
-        return;
+        return 0;
       }
       if (x != null) {
         var headers = x.getResponseHeaders();
@@ -96,16 +97,16 @@ public class Server {
           while (r.next()) out.jsonValue(r.getString(1));
         }
         out.endArray().name("images").beginObject();
-        try (var r = st.executeQuery("SELECT keyname,image FROM photos WHERE image <> ''")) {
-          while (r.next()) out.name(r.getString(1)).value(r.getString(2));
+        try (var r = st.executeQuery("SELECT keyname,image FROM photos WHERE length(image)>0")) {
+          while (r.next()) out.name(r.getString(1)).value(Photos.url(r.getBytes(2)));
         }
         out.endObject().endObject();
       }
+      return rev;
     }
   }
 
-  static void api(HttpExchange x) throws Exception {
-    String path = x.getRequestURI().getPath();
+  static void api(HttpExchange x, String path) throws Exception {
     try (var c = db();
         var st = c.createStatement()) {
       Restore.Sql sql =
@@ -125,13 +126,17 @@ public class Server {
         var query = x.getRequestURI().getQuery();
         if ("POST".equals(x.getRequestMethod())
             && "application/json".equals(x.getRequestHeaders().getFirst("Content-Type"))) {
+          if ("before".equals(query)) backups.beforeImport();
           if ("backup".equals(query)) backups.schedule(true);
           if ("reset".equals(query)) Files.deleteIfExists(folder);
         }
         var info = new HashMap<String, Object>();
+        info.put("pending", backups.pending());
+        info.put("mirrored", backups.mirrored());
+        if ("audit".equals(query)) info.put("audit", backups.audit());
         info.put("files", backups.files());
         info.put("running", backups.running);
-        info.put("error", backups.error);
+        info.put("error", Photos.warning.isEmpty() ? backups.error : Photos.warning);
         info.put("local", dataDir.resolveSibling("Backups").toAbsolutePath().toString());
         info.put("external", Files.exists(folder) ? Files.readString(folder) : "");
         if ("details".equals(query)) {
@@ -160,11 +165,19 @@ public class Server {
           writeJson(x, c, null);
           return;
         }
+        if (path.matches("/api/thumb/[0-9]+/[0-3]")) {
+          try (var q = c.prepareStatement("SELECT image FROM thumbnails WHERE keyname=?")) {
+            q.setString(1, path.substring(11));
+            var r = q.executeQuery();
+            send(x, 200, r.next() ? Photos.url(r.getBytes(1)) : "");
+            return;
+          }
+        }
         if (path.matches("/api/photo/[0-9]+/[0-3]")) {
           try (var q = c.prepareStatement("SELECT image FROM photos WHERE keyname=?")) {
             q.setString(1, path.substring(11));
             var r = q.executeQuery();
-            send(x, 200, r.next() ? r.getString(1) : "");
+            send(x, 200, r.next() ? Photos.url(r.getBytes(1)) : "");
             return;
           }
         }
@@ -188,7 +201,7 @@ public class Server {
             rows.add(b);
           }
         } else {
-          var r = st.executeQuery("SELECT doc FROM archive ORDER BY id");
+          var r = st.executeQuery(Photos.page(x.getRequestURI().getQuery()));
           while (r.next()) rows.add(JsonParser.parseString(r.getString(1)));
         }
         send(x, 200, Map.of("rev", rev, "rows", rows, "undo", Restore.available(sql)));
@@ -213,6 +226,18 @@ public class Server {
         return;
       }
       String action = field(data, "restore");
+      if (data.has("thumbnail")) {
+        var key = field(data, "thumbnail");
+        if (!key.matches("[0-9]+/[0-3]")) throw new IllegalArgumentException();
+        try (var q = c.prepareStatement("INSERT OR REPLACE INTO thumbnails VALUES(?,?)")) {
+          q.setString(1, key);
+          q.setBytes(2, Photos.decode(field(data, "value")));
+          q.executeUpdate();
+        }
+        c.commit();
+        send(x, 200, rev);
+        return;
+      }
       if (data.has("recover")) {
         Protection.recover(sql, ref(data, "recover"));
       } else if (!action.isEmpty()) {
@@ -233,7 +258,7 @@ public class Server {
             }
             for (var e : data.getAsJsonObject("images").entrySet()) {
               image.setString(1, e.getKey());
-              image.setString(2, e.getValue().getAsString());
+              image.setBytes(2, Photos.decode(e.getValue().getAsString()));
               image.executeUpdate();
             }
           }
@@ -255,14 +280,16 @@ public class Server {
           }
           for (var e : data.getAsJsonObject("images").entrySet()) {
             if (!e.getKey().matches("[0-9]+/[0-3]")) throw new IllegalArgumentException();
+            st.executeUpdate("DELETE FROM thumbnails WHERE keyname='" + e.getKey() + "'");
             img.setString(1, e.getKey());
-            img.setString(2, e.getValue().getAsString());
+            img.setBytes(2, Photos.decode(e.getValue().getAsString()));
             img.executeUpdate();
           }
           for (var v : data.getAsJsonArray("deleted")) {
             long id = v.getAsLong();
             if (data.has("trash")) Protection.keep(sql, rev, id);
             st.executeUpdate("DELETE FROM archive WHERE id=" + id);
+            st.executeUpdate("DELETE FROM thumbnails WHERE keyname LIKE '" + id + "/%'");
             st.executeUpdate("DELETE FROM photos WHERE keyname LIKE '" + id + "/%'");
           }
         }
@@ -271,6 +298,9 @@ public class Server {
         try (var cursor = st.executeQuery("SELECT id,doc FROM archive ORDER BY id")) {
           while (cursor.next()) {
             JsonObject row = JsonParser.parseString(cursor.getString(2)).getAsJsonObject();
+            if (row.has("作育") && row.get("作育").isJsonArray())
+              for (var event : row.getAsJsonArray("作育"))
+                rules.mate(cursor.getLong(1), field(event.getAsJsonObject(), "mateId"));
             rules.add(
                 cursor.getLong(1),
                 field(row, "country"),
@@ -291,7 +321,7 @@ public class Server {
       }
       st.execute("PRAGMA user_version=" + (rev + 1));
       c.commit();
-      if (sql.number("SELECT count(*) FROM archive") > 0) backups.schedule(false);
+      if (sql.number("SELECT count(*) FROM archive") > 0) backups.changed(rev + 1, false);
       send(x, 200, rev + 1);
     }
   }
@@ -303,27 +333,54 @@ public class Server {
           "org.sqlite.tmpdir", Files.createDirectories(dataDir.resolveSibling("temp")).toString());
     try (var c = db();
         var st = c.createStatement()) {
-      Protection.init(
+      c.setAutoCommit(false);
+      Restore.Sql init =
           new Restore.Sql() {
             public void run(String query) throws SQLException {
               st.execute(query);
             }
 
             public long number(String query) throws SQLException {
-              return st.executeQuery(query).getLong(1);
+              try (var r = st.executeQuery(query)) {
+                return r.getLong(1);
+              }
             }
-          });
+          };
+      Protection.init(init);
       st.execute("CREATE TABLE IF NOT EXISTS archive(id INTEGER PRIMARY KEY,doc TEXT NOT NULL)");
-      st.execute("CREATE TABLE IF NOT EXISTS photos(keyname TEXT PRIMARY KEY,image TEXT NOT NULL)");
+      st.execute("CREATE TABLE IF NOT EXISTS photos(keyname TEXT PRIMARY KEY,image BLOB NOT NULL)");
       st.execute(
           "create table if not exists birds(id integer primary key autoincrement,ring varchar(64)"
               + " not null unique,nickname varchar(64),sex varchar(4),color varchar(64),eye"
               + " varchar(64),born text,father varchar(64),mother varchar(64),notes"
               + " varchar(2000))");
+      Photos.migrate(
+          init,
+          table -> {
+            try (var update =
+                c.prepareStatement("UPDATE " + table + " SET image=? WHERE rowid=?")) {
+              long key = 0;
+              while (true) {
+                try (var row = st.executeQuery(Photos.next(table, key))) {
+                  if (!row.next()) break;
+                  update.setBytes(1, Photos.decode(row.getString(2)));
+                  key = row.getLong(1);
+                  update.setLong(2, key);
+                }
+                update.executeUpdate();
+              }
+            }
+          });
+      c.commit();
+      if (init.number("SELECT count(*) FROM archive") > 0)
+        backups.changed((int) init.number("PRAGMA user_version"), true);
     }
     int requestedPort = installed ? 0 : Integer.parseInt(env("PORT", "8788"));
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", requestedPort), 0);
     int port = server.getAddress().getPort();
+    String session = "/" + UUID.randomUUID();
+    String origin = "http://127.0.0.1:" + port;
+    String address = origin + session;
     server.createContext(
         "/",
         x -> {
@@ -333,9 +390,27 @@ public class Server {
                 send(x, 403, "请使用本机地址");
                 return;
               }
+              String source = x.getRequestHeaders().getFirst("Origin");
+              String site = x.getRequestHeaders().getFirst("Sec-Fetch-Site");
               String path = x.getRequestURI().getPath();
+              if (!path.startsWith(session + "/")
+                  || (source != null && !origin.equals(source))
+                  || (site != null && !site.equals("none") && !site.equals("same-origin"))) {
+                send(x, 403, "当前会话无效");
+                return;
+              }
+              path = path.substring(session.length());
+              var headers = x.getResponseHeaders();
+              headers.set(
+                  "Content-Security-Policy",
+                  "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' data: blob:;"
+                      + " style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src"
+                      + " 'none'; base-uri 'none'");
+              headers.set("Referrer-Policy", "no-referrer");
+              headers.set("X-Content-Type-Options", "nosniff");
+              headers.set("Cache-Control", "no-store");
               if (path.startsWith("/api/")) {
-                api(x);
+                api(x, path);
                 return;
               }
               String type =
@@ -378,7 +453,7 @@ public class Server {
       try {
         new ProcessBuilder(
                 root.resolve("GuiyuWindow.exe").toString(),
-                "http://127.0.0.1:" + port + "/",
+                address + "/",
                 Long.toString(ProcessHandle.current().pid()))
             .start()
             .waitFor();
@@ -388,10 +463,8 @@ public class Server {
       return;
     }
     if (args.length > 0 && args[0].equals("--open")) {
-      new ProcessBuilder(
-              "rundll32.exe", "url.dll,FileProtocolHandler", "http://127.0.0.1:" + port + "/")
-          .start();
+      new ProcessBuilder("rundll32.exe", "url.dll,FileProtocolHandler", address + "/").start();
     }
-    System.out.println("http://127.0.0.1:" + port);
+    System.out.println(address + "/");
   }
 }

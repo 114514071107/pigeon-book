@@ -1,0 +1,41 @@
+name: Build and test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: npm.cmd ci
+      - run: npm.cmd test
+      - name: Build Android with temporary signing key
+        run: |
+          sdkmanager.bat "platforms;android-35" "build-tools;35.0.0"
+          if ($LASTEXITCODE) { throw "SDK setup failed" }
+          New-Item -ItemType Directory -Force sdk/android-35
+          Copy-Item "$env:ANDROID_HOME/platforms/android-35/android.jar" sdk/android-35
+          Copy-Item "$env:ANDROID_HOME/build-tools/35.0.0" sdk/android-15 -Recurse
+          ./build-android.ps1
+      - name: Build Windows installer
+        run: |
+          nuget install WiX -Version 3.14.1 -OutputDirectory .scratch -ExcludeVersion -NonInteractive
+          if ($LASTEXITCODE) { throw "WiX setup failed" }
+          pwsh -NoProfile -STA -File ./build-msi.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-packages
+          path: |
+            Guiyu.apk
+            Guiyu-*-x64.msi
+          if-no-files-found: error

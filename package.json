@@ -1,9 +1,10 @@
 {
   "name": "pigeon-book",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "归羽鸽档 · 安卓和 Windows 离线信鸽档案",
   "scripts": {
-    "test": "node src/archive.test.cjs && node src/csv.test.cjs && node check.cjs",
+    "pretest": "npm run build && pwsh -NoProfile -File build-windows.ps1",
+    "test": "node src/archive.test.cjs && node src/csv.test.cjs && node src/storage.test.cjs && node check.cjs",
     "build": "esbuild src/app.jsx --bundle --target=chrome80 --minify --outfile=dist/app.js",
     "test:performance": "node src/performance.cjs"
   },

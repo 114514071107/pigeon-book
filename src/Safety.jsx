@@ -35,8 +35,11 @@ export function Safety({ rev, births, onRestored }) {
     if (rev) run(open ? "details" : "status");
   }, [rev, open]);
   useEffect(() => {
-    if (!info.running) return;
-    const t = setTimeout(() => run(open ? "details" : "status"), 800);
+    if (!info.running && !info.pending) return;
+    const t = setTimeout(
+      () => run(open ? "details" : "status"),
+      info.running ? 800 : 30000,
+    );
     return () => clearTimeout(t);
   }, [info, open]);
   useEffect(() => {
@@ -78,9 +81,11 @@ export function Safety({ rev, births, onRestored }) {
         {info.running
           ? "正在备份…"
           : info.error ||
-            (info.files.length
-              ? "最近备份 " + when(info.files[0])
-              : "尚未备份")}
+            (info.pending
+              ? info.pending + " 次修改待备份"
+              : info.files.some((n) => !n.includes("-csv"))
+                ? "已备份 " + when(info.files.find((n) => !n.includes("-csv")))
+                : "尚未备份")}
         <b>备份与回收站</b>
         <ChevronRight size={15} />
       </button>
@@ -104,7 +109,8 @@ export function Safety({ rev, births, onRestored }) {
             自动备份
           </h3>
           <p>
-            每天首次修改后备份，保留近 7 天和近 4
+            每天首次修改后备份，有新修改时每 30 分钟补备份。另保留最近 3 份 CSV
+            导入前快照。常规备份保留近 7 天和近 4
             周的副本。文件未加密，请妥善保管。
           </p>
           <p>本机 · {info.local}</p>
@@ -112,6 +118,17 @@ export function Safety({ rev, births, onRestored }) {
             外部 ·{" "}
             {info.external?.replace(/^content:.*?\/tree\//, "") || "未设置"}
           </p>
+          {!info.external ? (
+            <p>建议选择独立设备上的外部目录，避免设备损坏时丢失档案。</p>
+          ) : (
+            <p>
+              上次外部复制 ·{" "}
+              {info.mirrored
+                ? new Date(info.mirrored).toLocaleString()
+                : "暂无记录"}
+              {Date.now() - info.mirrored > 604800000 && " · 请检查外部副本"}
+            </p>
+          )}
           {info.error && <p role="alert">{info.error}</p>}
           <div className="actions">
             <button
@@ -180,6 +197,8 @@ export function Safety({ rev, births, onRestored }) {
           {info.free < 104857600 && (
             <p role="alert">可用空间不足 100 MB，请先清理空间。</p>
           )}
+          <button onClick={() => run("audit")}>检查备份完整性</button>
+          {info.audit && <p>{info.audit}</p>}
           <button onClick={() => run("check")}>检查数据库</button>
           {info.ok != null && (
             <p>{info.ok ? "数据库检查通过" : "数据库异常，请先保留原文件"}</p>

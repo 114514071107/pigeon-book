@@ -95,6 +95,11 @@ function validate(data, images) {
   }
   for (const row of data.rows) {
     visit(row.id);
+    for (const event of row.作育 || [])
+      if (event.mateId) {
+        const mate = birds.get(Number(event.mateId));
+        check(mate && !mate.stub && mate !== row, "配偶关联无效");
+      }
     if (row.origin)
       check(
         births.has(row.origin) && !row.origin.startsWith(row.id + ":"),

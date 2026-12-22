@@ -150,9 +150,11 @@ export async function request(path, change) {
     return r.data;
   }
   const r = await fetch(
-    path.startsWith("photo/") || path.startsWith("protection?")
-      ? "/api/" + path
-      : "/api/archive",
+    path.startsWith("thumb/") ||
+      path.startsWith("photo/") ||
+      path.startsWith("protection?")
+      ? "./api/" + path
+      : "./api/archive" + (path.startsWith("load?") ? path.slice(4) : ""),
     change
       ? {
           method: "POST",
@@ -166,7 +168,20 @@ export async function request(path, change) {
   return value;
 }
 export async function load() {
-  const archive = await request("load");
+  const archive = await request("load?0");
+  let batch = archive.rows;
+  while (archive.rev && batch.length === 256) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const cursor = batch[batch.length - 1].id;
+    const page = await request("load?" + cursor);
+    if (
+      page.rev !== archive.rev ||
+      (page.rows.length && page.rows[0].id <= cursor)
+    )
+      throw Error("读取期间档案已更新，请重新打开应用");
+    batch = page.rows;
+    archive.rows.push(...batch);
+  }
   if (archive.rev === 0) {
     archive.rows = archive.rows.map((b) => ({
       ...b,
@@ -181,7 +196,20 @@ export async function load() {
   }
   return archive;
 }
-export async function resize(file) {
+export async function preview(key, rev) {
+  const cached = await request("thumb/" + key);
+  if (cached) return cached;
+  const original = await request("photo/" + key);
+  if (!original) return "";
+  try {
+    const data = await resize(await (await fetch(original)).blob(), 420);
+    await request("save", { rev, thumbnail: key, value: data });
+    return data;
+  } catch {
+    return original;
+  }
+}
+export async function resize(file, limit = 1440) {
   if (!file || file.size > 25000000) throw Error("请选择 25 MB 以内的照片");
   const url = URL.createObjectURL(file);
   try {
@@ -189,7 +217,7 @@ export async function resize(file) {
     img.src = url;
     await img.decode();
     const canvas = document.createElement("canvas");
-    const ratio = Math.min(1, 1440 / Math.max(img.width, img.height));
+    const ratio = Math.min(1, limit / Math.max(img.width, img.height));
     canvas.width = Math.round(img.width * ratio);
     canvas.height = Math.round(img.height * ratio);
     const ctx = canvas.getContext("2d");

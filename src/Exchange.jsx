@@ -17,7 +17,7 @@ function download(csv) {
   const link = document.createElement("a");
   link.href = isCsv
     ? URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
-    : "/api/export";
+    : "./api/export";
   link.download = "Guiyu-" + today() + (isCsv ? ".csv" : ".json");
   link.click();
   if (isCsv) setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -57,6 +57,13 @@ export function Exchange({ rows, rev, onRestored, renderImport }) {
   async function apply() {
     lock(true);
     try {
+      if (rows.length) {
+        try {
+          await request("protection?before", {});
+        } catch {
+          throw Error("导入前快照失败，未导入。请检查可用空间。");
+        }
+      }
       await request("save", preview.change);
       onRestored(
         "已新增 " +

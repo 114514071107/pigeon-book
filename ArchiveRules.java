@@ -40,7 +40,17 @@ public final class ArchiveRules {
       throw new IllegalArgumentException("该足环号已有档案");
   }
 
+  private final Set<Long> mates = new HashSet<>();
+
+  public void mate(long owner, String value) {
+    if (value.isEmpty()) return;
+    long id = Long.parseLong(value);
+    if (id == owner) throw new IllegalArgumentException("不能与自身配对");
+    mates.add(id);
+  }
+
   public void verify() {
+    if (!parents.keySet().containsAll(mates)) throw new IllegalArgumentException("配偶档案缺失，请先恢复配偶档案");
     for (Long id : parents.keySet()) visit(id);
   }
 

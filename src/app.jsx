@@ -1,3 +1,6 @@
+import { EventForm, eventFields } from "./Events";
+import { speed, parents } from "./eventRules";
+import { preview } from "./archive";
 import React, {
   useState,
   useEffect,
@@ -86,18 +89,6 @@ const options = {
   country: ["中国", "比利时", "荷兰", "德国", "日本", "英国"],
 };
 const tabs = ["基本信息", "血统", "作育", "训赛"];
-const eventFields = {
-  作育: { date: "作育日期", mate: "配偶", young: "子代", notes: "备注" },
-  训赛: {
-    type: "类型",
-    date: "日期",
-    place: "地点",
-    km: "距离（公里）",
-    time: "用时",
-    rank: "名次",
-    notes: "备注",
-  },
-};
 function Options({ items }) {
   return items.map((i) => (
     <option key={i} value={i}>
@@ -328,7 +319,7 @@ function App({ notice, onRestored }) {
       if (!active || !queue.length) return;
       const i = queue.shift();
       try {
-        const value = await request("photo/" + id + "/" + i);
+        const value = await preview(id + "/" + i, book.rev);
         if (active) picture((old) => ({ ...old, [i]: value }));
       } catch {
         if (active) warn("照片读取失败");
@@ -412,6 +403,8 @@ function App({ notice, onRestored }) {
       )
     )
       return warn("该档案有已关联的子代，请先在子代详情解除作育关联");
+    if (births.some((o) => o.event.mateId === String(id)))
+      return warn("请先解除作育记录中的配偶关联");
     if (rows.some((x) => x.f === id || x.m === id))
       return warn("这羽鸽子已被其他血统引用，请先解除关联");
     if (
@@ -440,6 +433,14 @@ function App({ notice, onRestored }) {
         };
         for (const k of Object.keys(titles))
           if (typeof item[k] === "string") item[k] = item[k].trim();
+        if (!d.id && item.origin) {
+          const source = births.find((x) => x.key === item.origin);
+          if (source && !item.father && !item.mother)
+            Object.assign(
+              item,
+              parents(source.owner, lookup.get(Number(source.event.mateId))),
+            );
+        }
         validate(item, rows);
         const images = {};
         if (Object.keys(changes).length) item.photos = { ...item.photos };
@@ -487,6 +488,8 @@ function App({ notice, onRestored }) {
       if (modal === "鸽舍")
         return save(replace({ ...b, loft: d.loft?.trim() }));
       const list = events.slice();
+      if (kind === "作育" && d.mateId && !lookup.has(Number(d.mateId)))
+        throw Error("配偶档案不存在，请重新选择");
       if (index < 0)
         list.push({ ...d, uid: Date.now().toString(36) + "-" + book.rev });
       else list[index] = d;
@@ -555,7 +558,15 @@ function App({ notice, onRestored }) {
       p,
     );
   }
-  const cover = slots.map((_, i) => photos[i]).find(Boolean);
+  const first = slots.findIndex((_, i) => photos[i]);
+  const cover = photos[first];
+  async function original(i) {
+    try {
+      enlarge(await request("photo/" + id + "/" + i));
+    } catch {
+      warn("原图读取失败");
+    }
+  }
   const current = useMemo(() => parent(rows, b, path), [rows, b, path]);
   return (
     <>
@@ -658,7 +669,7 @@ function App({ notice, onRestored }) {
                 <div className="info">
                   <div>
                     {cover ? (
-                      <button className="cover" onClick={() => enlarge(cover)}>
+                      <button className="cover" onClick={() => original(first)}>
                         <img alt="查看大图" src={cover} />
                       </button>
                     ) : (
@@ -670,7 +681,7 @@ function App({ notice, onRestored }) {
                       {slots.map(
                         (s, i) =>
                           photos[i] && (
-                            <button key={s} onClick={() => enlarge(photos[i])}>
+                            <button key={s} onClick={() => original(i)}>
                               <img src={photos[i]} />
                               {s}
                             </button>
@@ -809,7 +820,16 @@ function App({ notice, onRestored }) {
                           <span>
                             {Object.entries(eventFields[kind])
                               .slice(tab === 3 ? 2 : 1)
-                              .map(([k, t]) => (ev[k] ? t + " " + ev[k] : ""))
+                              .map(([k, t]) =>
+                                k === "mate" && lookup.has(Number(ev.mateId))
+                                  ? t +
+                                    " " +
+                                    caption(lookup.get(Number(ev.mateId)))
+                                  : ev[k]
+                                    ? t + " " + ev[k]
+                                    : "",
+                              )
+                              .concat(tab === 3 ? speed(ev) : "")
                               .filter(Boolean)
                               .join(" · ")}
                           </span>
@@ -1053,7 +1073,14 @@ function App({ notice, onRestored }) {
                           ([key, label]) => (
                             <React.Fragment key={key}>
                               <dt>{label}</dt>
-                              <dd>{origin.event[key] || "未填写"}</dd>
+                              <dd>
+                                {key === "mate" &&
+                                lookup.has(Number(origin.event.mateId))
+                                  ? caption(
+                                      lookup.get(Number(origin.event.mateId)),
+                                    )
+                                  : origin.event[key] || "未填写"}
+                              </dd>
                             </React.Fragment>
                           ),
                         )}
@@ -1079,19 +1106,15 @@ function App({ notice, onRestored }) {
               ) : modal === "鸽舍" ? (
                 field("loft", "选择或输入鸽舍名称", lofts)
               ) : (
-                Object.entries(eventFields[modal]).map(([k, t]) =>
-                  field(
-                    k,
-                    t,
-                    k === "type"
-                      ? ["训练", "比赛"]
-                      : k === "mate"
-                        ? birds.filter((x) => x.id !== id).map(caption)
-                        : null,
-                    ["date", "type"].includes(k),
-                    k === "type",
-                  ),
-                )
+                <EventForm
+                  kind={modal}
+                  field={field}
+                  owner={b}
+                  birds={birds}
+                  rows={rows}
+                  draft={d}
+                  edit={edit}
+                />
               )}
             </div>
             <footer>
