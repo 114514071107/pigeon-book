@@ -9,7 +9,7 @@ Copy-Item index.html,dist/app.js,dist/app.css -Destination android/assets -Force
 Assert-Build
 & "$tools/aapt2.exe" link -I $jar --manifest android/AndroidManifest.xml -A android/assets -o android/out/base.apk android/out/res.zip
 Assert-Build
-javac --release 11 -encoding UTF-8 -cp $jar -d android/classes android/MainActivity.java ArchiveRules.java Restore.java
+javac --release 11 -encoding UTF-8 -cp $jar -d android/classes android/MainActivity.java ArchiveRules.java Restore.java Protection.java
 Assert-Build
 jar cf android/out/classes.jar -C android/classes .
 java -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --lib $jar --min-api 26 --output android/dex android/out/classes.jar

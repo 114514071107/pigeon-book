@@ -50,7 +50,13 @@ async function check() {
     await page
       .locator("[type=file]")
       .first()
-      .setInputFiles("Android-preview.png");
+      .setInputFiles({
+        name: "test.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="teal"/></svg>',
+        ),
+      });
     await page.locator(".slots img").waitFor();
     await save();
     await page.locator(".cover img").waitFor();
@@ -131,7 +137,7 @@ async function check() {
     await page.getByLabel("阶段").selectOption({ label: "幼鸽" });
     const [file] = await Promise.all([
       page.waitForEvent("download"),
-      click("导出 JSON"),
+      click("导出数据"),
     ]);
     assert.match(file.suggestedFilename(), /^Guiyu-.*\.json$/);
     const backup = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
@@ -254,6 +260,31 @@ async function check() {
     assert.equal(
       await (await page.request.get(url + "/api/photo/" + key)).json(),
       "",
+    );
+    await page.locator(".safety").click();
+    await click("检查数据库");
+    await page.getByText("数据库检查通过").waitFor();
+    await page.getByText(/本机副本 · [1-9]/).waitFor();
+    const recoverRow = (n) =>
+      page
+        .locator(".safety-panel section")
+        .filter({ hasText: seed + n })
+        .getByText("找回");
+    await recoverRow("C").click();
+    await page.getByText(/原作育记录不存在/).waitFor();
+    await recoverRow("A").click();
+    await page.getByText(/^已找回/).waitFor();
+    await page.locator(".safety").click();
+    await recoverRow("B").click();
+    await page.locator(".safety-panel").waitFor({ state: "detached" });
+    await bird("B");
+    await page.locator(".cover img").waitFor();
+    await click("删除档案");
+    await bird("A");
+    await click("删除档案");
+    await page.locator(".safety").waitFor();
+    console.log(
+      "PASS: daily backup, DB check, recovered linked birds and photo",
     );
     console.log(
       "PASS: rejected invalid backups, cancel, restore all rows/photos, undo after reload",

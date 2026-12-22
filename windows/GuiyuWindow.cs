@@ -123,6 +123,17 @@ internal sealed class GuiyuWindow : Form {
             core.WebMessageReceived += (s, a) => {
                 if (a.Source == url && a.WebMessageAsJson == "\"export-json\"")
                     ExportJson();
+                if (a.Source == url && a.WebMessageAsJson == "\"backup-folder\"") {
+                    using (var picker = new FolderBrowserDialog()) {
+                        picker.Description = "选择自动备份副本目录";
+                        if (picker.ShowDialog(this) == DialogResult.OK) {
+                            try {
+                                File.WriteAllText(Path.Combine(Path.GetDirectoryName(profile),"backup-folder.txt"),picker.SelectedPath);
+                                core.PostWebMessageAsString("backup-folder");
+                            } catch (Exception ex) { MessageBox.Show(this, ex.Message, Text); }
+                        }
+                    }
+                }
             };
             core.Navigate(url);
         } catch (Exception ex) {

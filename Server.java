@@ -1,6 +1,7 @@
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import cn.guiyu.pigeonbook.ArchiveRules;
+import cn.guiyu.pigeonbook.Protection;
 import cn.guiyu.pigeonbook.Restore;
 import com.google.gson.*;
 import com.sun.net.httpserver.*;
@@ -47,21 +48,48 @@ public class Server {
   }
 
   // Stream one document or image at a time within a single SQLite snapshot.
-  static void exportJson(HttpExchange x, Connection c) throws Exception {
+  static final Path folder = dataDir.resolveSibling("backup-folder.txt");
+  static final Protection backups =
+      new Protection(
+          dataDir.resolveSibling("Backups"),
+          stream -> {
+            try (var c = db()) {
+              writeJson(null, c, stream);
+            }
+          },
+          file -> {
+            if (!Files.exists(folder)) return;
+            var dest = Path.of(Files.readString(folder).trim()).resolve(file.getFileName());
+            if (dest.toAbsolutePath().equals(file.toAbsolutePath())) return;
+            Files.copy(file, dest);
+            if (!Arrays.equals(
+                Protection.verify(Files.newInputStream(file)),
+                Protection.verify(Files.newInputStream(dest)))) throw new java.io.IOException();
+          });
+
+  static void writeJson(HttpExchange x, Connection c, java.io.OutputStream stream)
+      throws Exception {
     c.setAutoCommit(false);
     try (var st = c.createStatement()) {
       int rev = st.executeQuery("PRAGMA user_version").getInt(1);
+      if (x == null && (rev == 0 || st.executeQuery("SELECT count(*) FROM archive").getInt(1) == 0))
+        throw new java.io.EOFException();
       if (rev == 0) {
         send(x, 409, "请等待档案加载完成");
         return;
       }
-      var headers = x.getResponseHeaders();
-      headers.set("Content-Type", "application/json; charset=utf-8");
-      headers.set("Content-Disposition", "attachment; filename=\"Guiyu-" + LocalDate.now() + ".json\"");
-      headers.set("Cache-Control", "no-store");
-      x.sendResponseHeaders(200, 0);
-      try (var out = new com.google.gson.stream.JsonWriter(
-          new java.io.BufferedWriter(new java.io.OutputStreamWriter(x.getResponseBody(), UTF_8)))) {
+      if (x != null) {
+        var headers = x.getResponseHeaders();
+        headers.set("Content-Type", "application/json; charset=utf-8");
+        headers.set(
+            "Content-Disposition", "attachment; filename=\"Guiyu-" + LocalDate.now() + ".json\"");
+        headers.set("Cache-Control", "no-store");
+        x.sendResponseHeaders(200, 0);
+        stream = x.getResponseBody();
+      }
+      try (var out =
+          new com.google.gson.stream.JsonWriter(
+              new java.io.BufferedWriter(new java.io.OutputStreamWriter(stream, UTF_8)))) {
         out.beginObject().name("formatVersion").value(1).name("rev").value(rev);
         out.name("rows").beginArray();
         try (var r = st.executeQuery("SELECT doc FROM archive ORDER BY id")) {
@@ -80,18 +108,56 @@ public class Server {
     String path = x.getRequestURI().getPath();
     try (var c = db();
         var st = c.createStatement()) {
-      Restore.Sql sql = new Restore.Sql() {
-        public void run(String query) throws SQLException { st.execute(query); }
-        public long number(String query) throws SQLException {
-          try (var result = st.executeQuery(query)) {
-            if (!result.next()) throw new IllegalArgumentException("导入会话已失效");
-            return result.getLong(1);
-          }
+      Restore.Sql sql =
+          new Restore.Sql() {
+            public void run(String query) throws SQLException {
+              st.execute(query);
+            }
+
+            public long number(String query) throws SQLException {
+              try (var result = st.executeQuery(query)) {
+                if (!result.next()) throw new IllegalArgumentException("导入会话已失效");
+                return result.getLong(1);
+              }
+            }
+          };
+      if (path.equals("/api/protection")) {
+        var query = x.getRequestURI().getQuery();
+        if ("POST".equals(x.getRequestMethod())
+            && "application/json".equals(x.getRequestHeaders().getFirst("Content-Type"))) {
+          if ("backup".equals(query)) backups.schedule(true);
+          if ("reset".equals(query)) Files.deleteIfExists(folder);
         }
-      };
+        var info = new HashMap<String, Object>();
+        info.put("files", backups.files());
+        info.put("running", backups.running);
+        info.put("error", backups.error);
+        info.put("local", dataDir.resolveSibling("Backups").toAbsolutePath().toString());
+        info.put("external", Files.exists(folder) ? Files.readString(folder) : "");
+        if ("details".equals(query)) {
+          Protection.purge(sql);
+          info.put("size", sql.number(Protection.SIZE));
+          info.put("free", dataDir.toFile().getUsableSpace());
+          var bin = new JsonArray();
+          try (var r = st.executeQuery(Protection.BIN)) {
+            while (r.next()) {
+              var row = JsonParser.parseString(r.getString(3)).getAsJsonObject();
+              if (!Boolean.parseBoolean(field(row, "stub")))
+                bin.add(
+                    json.toJsonTree(
+                        Map.of("batch", r.getLong(1), "stamp", r.getLong(2), "row", row)));
+            }
+          }
+          info.put("bin", bin);
+        }
+        if ("check".equals(query))
+          info.put("ok", "ok".equals(st.executeQuery("PRAGMA quick_check").getString(1)));
+        send(x, 200, info);
+        return;
+      }
       if (x.getRequestMethod().equals("GET")) {
         if (path.equals("/api/export")) {
-          exportJson(x, c);
+          writeJson(x, c, null);
           return;
         }
         if (path.matches("/api/photo/[0-9]+/[0-3]")) {
@@ -147,12 +213,19 @@ public class Server {
         return;
       }
       String action = field(data, "restore");
-      if (!action.isEmpty()) {
-        boolean changed = Restore.prepare(sql, action, ref(data, "token"),
-            (int) ref(data, "count"), (int) ref(data, "photos"));
+      if (data.has("recover")) {
+        Protection.recover(sql, ref(data, "recover"));
+      } else if (!action.isEmpty()) {
+        boolean changed =
+            Restore.prepare(
+                sql,
+                action,
+                ref(data, "token"),
+                (int) ref(data, "count"),
+                (int) ref(data, "photos"));
         if ("append".equals(action)) {
           try (var row = c.prepareStatement("INSERT INTO incoming_archive VALUES(?,?)");
-               var image = c.prepareStatement("INSERT INTO incoming_photos VALUES(?,?)")) {
+              var image = c.prepareStatement("INSERT INTO incoming_photos VALUES(?,?)")) {
             for (var v : data.getAsJsonArray("rows")) {
               row.setLong(1, v.getAsJsonObject().get("id").getAsLong());
               row.setString(2, v.toString());
@@ -170,27 +243,29 @@ public class Server {
           send(x, 200, rev);
           return;
         }
-      } else try (var put = c.prepareStatement("INSERT OR REPLACE INTO archive(id,doc) VALUES(?,?)");
-          var img =
-              c.prepareStatement("INSERT OR REPLACE INTO photos(keyname,image) VALUES(?,?)")) {
-        for (var v : data.getAsJsonArray("rows")) {
-          var row = v.getAsJsonObject();
-          put.setLong(1, row.get("id").getAsLong());
-          put.setString(2, row.toString());
-          put.executeUpdate();
+      } else
+        try (var put = c.prepareStatement("INSERT OR REPLACE INTO archive(id,doc) VALUES(?,?)");
+            var img =
+                c.prepareStatement("INSERT OR REPLACE INTO photos(keyname,image) VALUES(?,?)")) {
+          for (var v : data.getAsJsonArray("rows")) {
+            var row = v.getAsJsonObject();
+            put.setLong(1, row.get("id").getAsLong());
+            put.setString(2, row.toString());
+            put.executeUpdate();
+          }
+          for (var e : data.getAsJsonObject("images").entrySet()) {
+            if (!e.getKey().matches("[0-9]+/[0-3]")) throw new IllegalArgumentException();
+            img.setString(1, e.getKey());
+            img.setString(2, e.getValue().getAsString());
+            img.executeUpdate();
+          }
+          for (var v : data.getAsJsonArray("deleted")) {
+            long id = v.getAsLong();
+            if (data.has("trash")) Protection.keep(sql, rev, id);
+            st.executeUpdate("DELETE FROM archive WHERE id=" + id);
+            st.executeUpdate("DELETE FROM photos WHERE keyname LIKE '" + id + "/%'");
+          }
         }
-        for (var e : data.getAsJsonObject("images").entrySet()) {
-          if (!e.getKey().matches("[0-9]+/[0-3]")) throw new IllegalArgumentException();
-          img.setString(1, e.getKey());
-          img.setString(2, e.getValue().getAsString());
-          img.executeUpdate();
-        }
-        for (var v : data.getAsJsonArray("deleted")) {
-          long id = v.getAsLong();
-          st.executeUpdate("DELETE FROM archive WHERE id=" + id);
-          st.executeUpdate("DELETE FROM photos WHERE keyname LIKE '" + id + "/%'");
-        }
-      }
       try {
         ArchiveRules rules = new ArchiveRules();
         try (var cursor = st.executeQuery("SELECT id,doc FROM archive ORDER BY id")) {
@@ -216,6 +291,7 @@ public class Server {
       }
       st.execute("PRAGMA user_version=" + (rev + 1));
       c.commit();
+      if (sql.number("SELECT count(*) FROM archive") > 0) backups.schedule(false);
       send(x, 200, rev + 1);
     }
   }
@@ -227,6 +303,16 @@ public class Server {
           "org.sqlite.tmpdir", Files.createDirectories(dataDir.resolveSibling("temp")).toString());
     try (var c = db();
         var st = c.createStatement()) {
+      Protection.init(
+          new Restore.Sql() {
+            public void run(String query) throws SQLException {
+              st.execute(query);
+            }
+
+            public long number(String query) throws SQLException {
+              return st.executeQuery(query).getLong(1);
+            }
+          });
       st.execute("CREATE TABLE IF NOT EXISTS archive(id INTEGER PRIMARY KEY,doc TEXT NOT NULL)");
       st.execute("CREATE TABLE IF NOT EXISTS photos(keyname TEXT PRIMARY KEY,image TEXT NOT NULL)");
       st.execute(
@@ -271,10 +357,10 @@ public class Server {
             } catch (SQLException e) {
               if (e.getErrorCode() != 19) {
                 e.printStackTrace();
-                send(x, 500, "数据库读写失败，请检查文件权限");
+                send(x, 500, e.getErrorCode() == 13 ? "存储空间不足，请清理后重试" : "数据库读写失败，请检查文件权限");
                 return;
               }
-              send(x, 409, "该足环号已有档案");
+              send(x, 409, "档案编号或足环已存在，未覆盖原资料");
             } catch (IllegalArgumentException | JsonParseException | DateTimeException e) {
               send(x, 400, "请检查字段长度和日期格式");
             } catch (Exception e) {

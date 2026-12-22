@@ -3,13 +3,40 @@ package cn.guiyu.pigeonbook;
 import android.app.Activity;
 import android.database.Cursor;
 import android.database.sqlite.*;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.webkit.*;
+import java.io.*;
+import java.nio.file.*;
 import org.json.*;
 
 public class MainActivity extends Activity {
   WebView view;
   SQLiteDatabase db;
+  Protection backups;
+  String selectedBackup;
+
+  String folder() {
+    return getPreferences(0).getString("folder", "");
+  }
+
+  void mirror(Path file) throws Exception {
+    if (folder().isEmpty()) return;
+    Uri tree = Uri.parse(folder());
+    Uri parent =
+        DocumentsContract.buildDocumentUriUsingTree(
+            tree, DocumentsContract.getTreeDocumentId(tree));
+    Uri dest =
+        DocumentsContract.createDocument(
+            getContentResolver(), parent, "application/json", file.getFileName().toString());
+    try (OutputStream out = getContentResolver().openOutputStream(dest, "wt")) {
+      Files.copy(file, out);
+    }
+    if (!java.util.Arrays.equals(
+        Protection.verify(Files.newInputStream(file)),
+        Protection.verify(getContentResolver().openInputStream(dest)))) throw new IOException();
+  }
 
   @Override
   public void onCreate(Bundle state) {
@@ -21,6 +48,16 @@ public class MainActivity extends Activity {
             + " TEXT)");
     db.execSQL("CREATE TABLE IF NOT EXISTS archive(id INTEGER PRIMARY KEY,doc TEXT NOT NULL)");
     db.execSQL("CREATE TABLE IF NOT EXISTS photos(keyname TEXT PRIMARY KEY,image TEXT NOT NULL)");
+    try {
+      Protection.init(sql);
+    } catch (Exception bad) {
+      throw new IllegalStateException(bad);
+    }
+    backups =
+        new Protection(
+            getFilesDir().toPath().resolve("Backups"),
+            out -> writeArchive(out, true),
+            this::mirror);
     view = new WebView(this);
     view.getSettings().setJavaScriptEnabled(true);
     view.getSettings().setAllowFileAccess(false);
@@ -35,7 +72,8 @@ public class MainActivity extends Activity {
             pick = cb;
             android.content.Intent i =
                 new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
-            boolean json = java.util.Arrays.asList(params.getAcceptTypes()).contains("application/json");
+            boolean json =
+                java.util.Arrays.asList(params.getAcceptTypes()).contains("application/json");
             i.setType(json ? "*/*" : "image/*");
             i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
             try {
@@ -114,17 +152,44 @@ public class MainActivity extends Activity {
       pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
       pick = null;
     }
+    if (code == 44 && result == RESULT_OK && data != null) {
+      try {
+        Uri uri = data.getData();
+        getContentResolver().takePersistableUriPermission(uri, 3);
+        getPreferences(0).edit().putString("folder", uri.toString()).apply();
+        view.evaluateJavascript("window.dispatchEvent(new Event('backup-folder'))", null);
+      } catch (Exception e) {
+        toast("无法使用该目录，请重新选择");
+      }
+    }
+    if (code == 45 && result == RESULT_OK && data != null && selectedBackup != null) {
+      String name = selectedBackup;
+      new Thread(
+              () -> {
+                try (OutputStream out =
+                    getContentResolver().openOutputStream(data.getData(), "wt")) {
+                  Files.copy(backups.file(name), out);
+                  runOnUiThread(() -> toast("已另存备份"));
+                } catch (Exception e) {
+                  runOnUiThread(() -> toast("复制失败，请检查空间和权限"));
+                }
+              })
+          .start();
+    }
     if (code == 43 && result == RESULT_OK && data != null && data.getData() != null) {
       android.net.Uri uri = data.getData();
       toast("正在导出全部档案和照片");
-      new Thread(() -> {
-        try {
-          writeArchive(uri);
-          runOnUiThread(() -> toast("JSON 文件已保存"));
-        } catch (Exception e) {
-          runOnUiThread(() -> toast("导出失败，请检查剩余空间并重新保存"));
-        }
-      }, "archive-export").start();
+      new Thread(
+              () -> {
+                try {
+                  writeArchive(getContentResolver().openOutputStream(uri, "wt"), false);
+                  runOnUiThread(() -> toast("JSON 文件已保存"));
+                } catch (Exception e) {
+                  runOnUiThread(() -> toast("导出失败，请检查剩余空间并重新保存"));
+                }
+              },
+              "archive-export")
+          .start();
     }
     if (code == 42) {
       byte[] bytes = pending;
@@ -149,24 +214,25 @@ public class MainActivity extends Activity {
   }
 
   // Use a separate connection so closing the activity cannot close the export cursor.
-  void writeArchive(android.net.Uri uri) throws Exception {
-    try (SQLiteDatabase source = SQLiteDatabase.openDatabase(
-            getDatabasePath("pigeons.db").getPath(), null, SQLiteDatabase.OPEN_READWRITE);
-        java.io.OutputStream stream = getContentResolver().openOutputStream(uri, "wt");
-        java.io.BufferedWriter out = new java.io.BufferedWriter(
-            new java.io.OutputStreamWriter(stream, "UTF-8"))) {
+  void writeArchive(OutputStream stream, boolean auto) throws Exception {
+    try (SQLiteDatabase source =
+            SQLiteDatabase.openDatabase(
+                getDatabasePath("pigeons.db").getPath(), null, SQLiteDatabase.OPEN_READWRITE);
+        java.io.BufferedWriter out =
+            new java.io.BufferedWriter(new java.io.OutputStreamWriter(stream, "UTF-8"))) {
       source.beginTransactionNonExclusive();
       try {
         out.write("{\"formatVersion\":1,\"rev\":" + source.getVersion() + ",\"rows\":[");
         try (Cursor rows = source.rawQuery("SELECT doc FROM archive ORDER BY id", null)) {
+          if (auto && rows.getCount() == 0) throw new EOFException();
           while (rows.moveToNext()) {
             if (!rows.isFirst()) out.write(',');
             out.write(rows.getString(0));
           }
         }
         out.write("],\"images\":{");
-        try (Cursor images = source.rawQuery(
-            "SELECT keyname,image FROM photos WHERE image <> ''", null)) {
+        try (Cursor images =
+            source.rawQuery("SELECT keyname,image FROM photos WHERE image <> ''", null)) {
           while (images.moveToNext()) {
             if (!images.isFirst()) out.write(',');
             out.write(JSONObject.quote(images.getString(0)));
@@ -181,28 +247,57 @@ public class MainActivity extends Activity {
     }
   }
 
-  final Restore.Sql sql = new Restore.Sql() {
-    public void run(String query) { db.execSQL(query); }
-    public long number(String query) {
-      return android.database.DatabaseUtils.longForQuery(db, query, null);
-    }
-  };
+  final Restore.Sql sql =
+      new Restore.Sql() {
+        public void run(String query) {
+          db.execSQL(query);
+        }
+
+        public long number(String query) {
+          return android.database.DatabaseUtils.longForQuery(db, query, null);
+        }
+      };
 
   public class Store {
     @JavascriptInterface
+    public void backupPicker(String name) {
+      runOnUiThread(
+          () -> {
+            try {
+              if (name.isEmpty()) {
+                startActivityForResult(
+                    new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE),
+                    44);
+              } else {
+                selectedBackup = name;
+                android.content.Intent i =
+                    new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+                i.setType("application/json");
+                i.putExtra(android.content.Intent.EXTRA_TITLE, name);
+                startActivityForResult(i, 45);
+              }
+            } catch (Exception e) {
+              toast("无法打开保存位置");
+            }
+          });
+    }
+
+    @JavascriptInterface
     public void exportJson() {
-      runOnUiThread(() -> {
-        android.content.Intent i =
-            new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
-        i.setType("application/json");
-        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
-        i.putExtra(android.content.Intent.EXTRA_TITLE, "Guiyu-" + java.time.LocalDate.now() + ".json");
-        try {
-          startActivityForResult(i, 43);
-        } catch (Exception e) {
-          toast("无法打开保存位置");
-        }
-      });
+      runOnUiThread(
+          () -> {
+            android.content.Intent i =
+                new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            i.setType("application/json");
+            i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            i.putExtra(
+                android.content.Intent.EXTRA_TITLE, "Guiyu-" + java.time.LocalDate.now() + ".json");
+            try {
+              startActivityForResult(i, 43);
+            } catch (Exception e) {
+              toast("无法打开保存位置");
+            }
+          });
     }
 
     @JavascriptInterface
@@ -227,6 +322,38 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public synchronized String request(String path, String body) {
       try {
+        if (path.startsWith("protection?")) {
+          String op = path.substring(11);
+          if (op.equals("backup")) backups.schedule(true);
+          if (op.equals("reset")) getPreferences(0).edit().remove("folder").apply();
+          JSONObject info =
+              new JSONObject()
+                  .put("files", new JSONArray(backups.files()))
+                  .put("running", backups.running)
+                  .put("error", backups.error)
+                  .put("local", "应用私有目录，卸载时会删除")
+                  .put("external", Uri.decode(folder()));
+          if (op.equals("details")) {
+            Protection.purge(sql);
+            JSONArray bin = new JSONArray();
+            try (Cursor cursor = db.rawQuery(Protection.BIN, null)) {
+              while (cursor.moveToNext()) {
+                JSONObject row = new JSONObject(cursor.getString(2));
+                if (!row.optBoolean("stub"))
+                  bin.put(
+                      new JSONObject()
+                          .put("row", row)
+                          .put("batch", cursor.getLong(0))
+                          .put("stamp", cursor.getLong(1)));
+              }
+            }
+            info.put("bin", bin)
+                .put("size", sql.number(Protection.SIZE))
+                .put("free", getFilesDir().getUsableSpace());
+          }
+          if (op.equals("check")) info.put("ok", db.isDatabaseIntegrityOk());
+          return new JSONObject().put("data", info).toString();
+        }
         if (path.startsWith("photo/")) {
           try (Cursor c =
               db.rawQuery(
@@ -256,29 +383,43 @@ public class MainActivity extends Activity {
               }
             }
             return new JSONObject()
-                .put("data", new JSONObject().put("rev", rev).put("rows", rows).put("undo", Restore.available(sql)))
+                .put(
+                    "data",
+                    new JSONObject()
+                        .put("rev", rev)
+                        .put("rows", rows)
+                        .put("undo", Restore.available(sql)))
                 .toString();
           }
           JSONObject change = new JSONObject(body);
           if (change.getInt("rev") != rev) return error("资料已更新，请重启后重试");
           String action = change.optString("restore");
-          if (!action.isEmpty()) {
-            boolean changed = Restore.prepare(sql, action, change.optLong("token"),
-                change.optInt("count"), change.optInt("photos"));
+          if (change.has("recover")) {
+            Protection.recover(sql, change.getLong("recover"));
+          } else if (!action.isEmpty()) {
+            boolean changed =
+                Restore.prepare(
+                    sql,
+                    action,
+                    change.optLong("token"),
+                    change.optInt("count"),
+                    change.optInt("photos"));
             if ("append".equals(action)) {
               JSONArray list = change.getJSONArray("rows");
               for (int i = 0; i < list.length(); i++) {
                 JSONObject row = list.getJSONObject(i);
                 String doc = row.toString();
                 if (doc.getBytes("UTF-8").length > 1500000) return error("单鸽记录过多");
-                db.execSQL("INSERT INTO incoming_archive VALUES(?,?)",
+                db.execSQL(
+                    "INSERT INTO incoming_archive VALUES(?,?)",
                     new Object[] {row.getLong("id"), doc});
               }
               JSONObject images = change.getJSONObject("images");
               java.util.Iterator<String> keys = images.keys();
               while (keys.hasNext()) {
                 String key = keys.next();
-                db.execSQL("INSERT INTO incoming_photos VALUES(?,?)",
+                db.execSQL(
+                    "INSERT INTO incoming_photos VALUES(?,?)",
                     new Object[] {key, images.getString(key)});
               }
             }
@@ -307,6 +448,7 @@ public class MainActivity extends Activity {
             JSONArray deleted = change.getJSONArray("deleted");
             for (int i = 0; i < deleted.length(); i++) {
               String id = deleted.getString(i);
+              if (change.has("trash")) Protection.keep(sql, rev, Long.parseLong(id));
               db.delete("archive", "id=?", new String[] {id});
               db.delete("photos", "keyname LIKE ?", new String[] {id + "/%"});
             }
@@ -331,12 +473,16 @@ public class MainActivity extends Activity {
           } catch (IllegalArgumentException bad) {
             return error(bad.getMessage());
           }
+          boolean backup = sql.number("SELECT count(*) FROM archive") > 0;
           db.setVersion(rev + 1);
           db.setTransactionSuccessful();
+          if (backup) view.post(() -> backups.schedule(false));
           return new JSONObject().put("data", rev + 1).toString();
         } finally {
           db.endTransaction();
         }
+      } catch (SQLiteConstraintException conflict) {
+        return error("档案编号或足环已存在，未覆盖原资料");
       } catch (Exception e) {
         return error("存储失败，请检查剩余空间");
       }

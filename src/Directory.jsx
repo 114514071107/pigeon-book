@@ -74,6 +74,26 @@ const Results = memo(function Results({ list, page, onSelect, onPage }) {
   const pages = Math.ceil(list.length / pageSize);
   return (
     <>
+      <svg width="0" height="0" className="bird-symbol" aria-hidden="true">
+        <symbol id="loft-bird" viewBox="0 0 48 48">
+          <path
+            fill="var(--plume,#536a80)"
+            d="M4 44Q15 34 15 23C15 3 36 3 37 18L35 23C30 24 31 28 36 35Q39 40 38 49H4Z"
+          />
+          <path fill="#fff" opacity=".18" d="M16 17Q22 2 34 12Q24 9 16 17" />
+          <path
+            fill="var(--neck,#15887d)"
+            d="M14 28Q21 38 33 30L36 35Q23 44 11 35Z"
+          />
+          <path fill="#bacbd8" d="M8 39Q19 34 29 48H4Z" />
+          <path fill="#8595ae" d="M20 37Q30 39 35 32L36 35Q29 41 20 37" />
+          <path fill="#314251" d="M34 17L44 23L33 21Z" />
+          <path fill="#f8faf7" d="M33 19Q34 14 39 19L40 20Z" />
+          <circle cx="28" cy="16" r="4.1" fill="#f9b55e" />
+          <circle cx="28" cy="16" r="2.6" fill="#1f3039" />
+          <circle cx="29" cy="15" r=".95" fill="white" />
+        </symbol>
+      </svg>
       <div className="row labels">
         <span>标准环 / 昵称</span>
         <span>阶段</span>
@@ -84,6 +104,16 @@ const Results = memo(function Results({ list, page, onSelect, onPage }) {
       </div>
       {list.slice(start, start + pageSize).map((x) => (
         <button className="row" key={x.id} onClick={() => onSelect(x.id)}>
+          <i
+            className="plumage"
+            data-color={x.color}
+            data-stage={x.stage}
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 48 48">
+              <use href="#loft-bird" />
+            </svg>
+          </i>
           <span className="identity">
             <strong>{number(x)}</strong>
             {x.name && <em>{x.name}</em>}

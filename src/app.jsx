@@ -37,6 +37,7 @@ import {
   load,
   resize,
 } from "./archive";
+import { Safety } from "./Safety";
 import { Restore } from "./Restore";
 import { pedigree } from "./pdf";
 import "./app.css";
@@ -360,6 +361,11 @@ function App({ notice, onRestored }) {
     warn("");
   }
   window.goBack = () => {
+    const panel = document.querySelector("dialog.safety-panel[open]");
+    if (panel) {
+      panel.dispatchEvent(new Event("cancel"));
+      return true;
+    }
     const restore = document.querySelector("dialog.restore[open]");
     if (restore) restore.dispatchEvent(new Event("cancel"));
     else if (zoom) enlarge("");
@@ -378,6 +384,7 @@ function App({ notice, onRestored }) {
       const rev = await request("save", {
         rev: book.rev,
         rows: all.filter((x) => !existing.has(x)),
+        ...(target === null && id ? { trash: id } : {}),
         deleted: rows.filter((x) => !kept.has(x.id)).map((x) => x.id),
         images,
       });
@@ -407,7 +414,11 @@ function App({ notice, onRestored }) {
     if (rows.some((x) => x.f === id || x.m === id))
       return warn("这羽鸽子已被其他血统引用，请先解除关联");
     if (
-      confirm("删除 " + caption(b) + " 和它的照片、作育、训赛记录？无法恢复。")
+      confirm(
+        "删除 " +
+          caption(b) +
+          " 和它的照片、作育、训赛记录？可在回收站找回，保留 30 天。",
+      )
     )
       save(prune(rows.filter((x) => x.id !== id)), null);
   }
@@ -584,7 +595,7 @@ function App({ notice, onRestored }) {
               }}
             >
               <Download size={17} aria-hidden="true" />
-              导出 JSON
+              导出数据
             </button>
           )}
         </div>
@@ -594,6 +605,9 @@ function App({ notice, onRestored }) {
           <p className="restored" role="status">
             {message}
           </p>
+        )}
+        {!b && !!book.rev && (
+          <Safety births={births} rev={book.rev} onRestored={onRestored} />
         )}
         {!modal && err && <p role="alert">{err}</p>}
         {!b ? (
@@ -634,7 +648,7 @@ function App({ notice, onRestored }) {
               </button>
             </section>
             <article>
-              <div className="switch">
+              <div className="switch" style={{ "--tab": tab }}>
                 {tabs.map((t, i) => (
                   <button
                     key={t}
@@ -730,7 +744,7 @@ function App({ notice, onRestored }) {
                   </button>
                 </div>
               ) : tab === 1 ? (
-                <div className="pane">
+                <div className="pane" key={tab}>
                   <section>
                     <h2>三代血统</h2>
                     <button
@@ -770,7 +784,7 @@ function App({ notice, onRestored }) {
                   </div>
                 </div>
               ) : (
-                <div className="pane">
+                <div className="pane" key={tab}>
                   <section>
                     <h2>{kind}记录</h2>
                     <button

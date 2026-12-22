@@ -4,10 +4,10 @@
 !/README.md
 !/THIRD_PARTY.md
 !/licenses/
-!/Android-preview.png
 !/Server.java
 !/ArchiveRules.java
 !/Restore.java
+!/Protection.java
 !/src/
 !/index.html
 !/package*.json

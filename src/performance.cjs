@@ -24,6 +24,8 @@ async function run() {
     }));
     await page.route("http://localhost/**", (route) => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/protection")
+        return route.fulfill({ json: { files: [] } });
       if (path === "/api/archive")
         return route.fulfill({ json: { rows, rev: 1 } });
       return route.fulfill({

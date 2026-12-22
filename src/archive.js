@@ -150,7 +150,9 @@ export async function request(path, change) {
     return r.data;
   }
   const r = await fetch(
-    path.startsWith("photo/") ? "/api/" + path : "/api/archive",
+    path.startsWith("photo/") || path.startsWith("protection?")
+      ? "/api/" + path
+      : "/api/archive",
     change
       ? {
           method: "POST",
