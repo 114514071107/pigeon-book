@@ -20,10 +20,10 @@ jobs:
       - run: npm.cmd ci
       - run: npm.cmd test
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Build Android with temporary signing key
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-          if ($LASTEXITCODE) { throw "SDK setup failed" }
           New-Item -ItemType Directory -Force sdk/android-35
           Copy-Item "$env:ANDROID_HOME/platforms/android-35/android.jar" sdk/android-35
           Copy-Item "$env:ANDROID_HOME/build-tools/35.0.0" sdk/android-15 -Recurse
