@@ -113,6 +113,18 @@ public class MainActivity extends Activity {
       pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
       pick = null;
     }
+    if (code == 43 && result == RESULT_OK && data != null && data.getData() != null) {
+      android.net.Uri uri = data.getData();
+      toast("正在导出全部档案和照片");
+      new Thread(() -> {
+        try {
+          writeArchive(uri);
+          runOnUiThread(() -> toast("JSON 文件已保存"));
+        } catch (Exception e) {
+          runOnUiThread(() -> toast("导出失败，请检查剩余空间并重新保存"));
+        }
+      }, "archive-export").start();
+    }
     if (code == 42) {
       byte[] bytes = pending;
       pending = null;
@@ -135,7 +147,56 @@ public class MainActivity extends Activity {
     super.onDestroy();
   }
 
+  // Use a separate connection so closing the activity cannot close the export cursor.
+  void writeArchive(android.net.Uri uri) throws Exception {
+    try (SQLiteDatabase source = SQLiteDatabase.openDatabase(
+            getDatabasePath("pigeons.db").getPath(), null, SQLiteDatabase.OPEN_READWRITE);
+        java.io.OutputStream stream = getContentResolver().openOutputStream(uri, "wt");
+        java.io.BufferedWriter out = new java.io.BufferedWriter(
+            new java.io.OutputStreamWriter(stream, "UTF-8"))) {
+      source.beginTransactionNonExclusive();
+      try {
+        out.write("{\"formatVersion\":1,\"rev\":" + source.getVersion() + ",\"rows\":[");
+        try (Cursor rows = source.rawQuery("SELECT doc FROM archive ORDER BY id", null)) {
+          while (rows.moveToNext()) {
+            if (!rows.isFirst()) out.write(',');
+            out.write(rows.getString(0));
+          }
+        }
+        out.write("],\"images\":{");
+        try (Cursor images = source.rawQuery(
+            "SELECT keyname,image FROM photos WHERE image <> ''", null)) {
+          while (images.moveToNext()) {
+            if (!images.isFirst()) out.write(',');
+            out.write(JSONObject.quote(images.getString(0)));
+            out.write(':');
+            out.write(JSONObject.quote(images.getString(1)));
+          }
+        }
+        out.write("}}");
+      } finally {
+        source.endTransaction();
+      }
+    }
+  }
+
   public class Store {
+    @JavascriptInterface
+    public void exportJson() {
+      runOnUiThread(() -> {
+        android.content.Intent i =
+            new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+        i.setType("application/json");
+        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        i.putExtra(android.content.Intent.EXTRA_TITLE, "Guiyu-" + java.time.LocalDate.now() + ".json");
+        try {
+          startActivityForResult(i, 43);
+        } catch (Exception e) {
+          toast("无法打开保存位置");
+        }
+      });
+    }
+
     @JavascriptInterface
     public void pdf(String content) {
       pending = android.util.Base64.decode(content, android.util.Base64.DEFAULT);

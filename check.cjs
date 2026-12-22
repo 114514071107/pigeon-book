@@ -129,6 +129,24 @@ async function check() {
     await page.reload();
     await click("筛选");
     await page.getByLabel("阶段").selectOption({ label: "幼鸽" });
+    const [file] = await Promise.all([
+      page.waitForEvent("download"),
+      click("导出 JSON"),
+    ]);
+    assert.match(file.suggestedFilename(), /^Guiyu-.*\.json$/);
+    const backup = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
+    const snapshot = await (await page.request.get(url + "/api/archive")).json();
+    assert.equal(backup.formatVersion, 1);
+    assert.equal(backup.rev, snapshot.rev);
+    assert.deepEqual(backup.rows, snapshot.rows);
+    const second = backup.rows.find((x) => x.name === seed + "B");
+    const key = second.id + "/0";
+    assert.match(backup.images[key], /^data:image\/jpeg;base64,/);
+    assert.equal(
+      backup.images[key],
+      await (await page.request.get(url + "/api/photo/" + key)).json(),
+    );
+    console.log("PASS: full JSON export with a stage filter, events and photo");
     await bird("C");
     await page.locator(".info .state").filter({ hasText: "丢失" }).waitFor();
     await click("幼鸽状态");

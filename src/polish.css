@@ -27,6 +27,23 @@ header div {
 main {
   padding-bottom: 42px;
 }
+header .export-json {
+  margin-left: auto;
+  gap: 6px;
+  color: var(--green);
+  font-size: 14px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+header .export-json svg {
+  width: 17px;
+  margin: 0;
+}
+@media (max-width: 360px) {
+  header span {
+    display: none;
+  }
+}
 header span {
   color: var(--mute);
   letter-spacing: 0.02em;

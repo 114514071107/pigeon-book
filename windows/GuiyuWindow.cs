@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -40,6 +40,73 @@ internal sealed class GuiyuWindow : Form {
         };
         timer.Start();
     }
+    private bool exporting;
+
+    private async void ExportJson() {
+        if (exporting) return;
+        exporting = true;
+        string name = "Guiyu-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss") + ".json";
+        string destination = null;
+        bool triedLocal = false;
+        try {
+            while (!IsDisposed) {
+                string temp = null;
+                try {
+                    if (destination == null) {
+                        var downloads = Microsoft.Win32.Registry.GetValue(
+                            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+                            "{374DE290-123F-4565-9164-39C4925E467B}", null) as string;
+                        if (String.IsNullOrEmpty(downloads))
+                            downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                        destination = Path.Combine(downloads, name);
+                    }
+                    temp = Path.Combine(Path.GetDirectoryName(destination), Path.GetRandomFileName());
+                    using (var client = new System.Net.WebClient()) {
+                        client.Proxy = null;
+                        await client.DownloadFileTaskAsync(new Uri(url + "api/export"), temp);
+                    }
+                    // Publish only a complete file and never replace an existing export.
+                    File.Move(temp, destination);
+                    temp = null;
+                    if (!IsDisposed) MessageBox.Show(this, "全部档案和照片已保存到\n" + destination, Text);
+                    return;
+                } catch (Exception error) {
+                    if (IsDisposed) return;
+                    if (!triedLocal) {
+                        triedLocal = true;
+                        try {
+                            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
+                                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                            string folder = Directory.CreateDirectory(Path.Combine(local, "Guiyu", "Exports")).FullName;
+                            destination = Path.Combine(folder, name);
+                            continue;
+                        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+                    }
+                    MessageBox.Show(this, "无法导出，请检查空间或另选位置。\n" + error.GetBaseException().Message, Text);
+                    using (var dialog = new SaveFileDialog()) {
+                        dialog.Title = "保存失败，请选择其他位置或文件名";
+                        dialog.Filter = "JSON 文件 (*.json)|*.json";
+                        dialog.FileName = name;
+                        dialog.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                        dialog.FileOk += (sender, e) => {
+                            if (File.Exists(dialog.FileName)) {
+                                e.Cancel = true;
+                                MessageBox.Show(this, "文件已存在，请换一个文件名。", Text);
+                            }
+                        };
+                        dialog.OverwritePrompt = false;
+                        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                        destination = dialog.FileName;
+                    }
+                } finally {
+                    if (temp != null) try { File.Delete(temp); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+                }
+            }
+        } finally {
+            exporting = false;
+        }
+    }
+
     protected override async void OnShown(EventArgs e) {
         base.OnShown(e);
         try {
@@ -53,6 +120,10 @@ internal sealed class GuiyuWindow : Form {
             core.NewWindowRequested += (s, a) => a.Handled = true;
             core.NavigationStarting += (s, a) => a.Cancel = !a.Uri.StartsWith(url, StringComparison.Ordinal);
             core.Settings.IsStatusBarEnabled = false;
+            core.WebMessageReceived += (s, a) => {
+                if (a.Source == url && a.WebMessageAsJson == "\"export-json\"")
+                    ExportJson();
+            };
             core.Navigate(url);
         } catch (Exception ex) {
             if (!IsDisposed) {

@@ -552,6 +552,24 @@ function App() {
             />
           </svg>
           归羽<span>信鸽档案簿</span>
+          {!b && !!book.rev && (
+            <button
+              className="export-json"
+              title="导出全部档案和照片，不受筛选条件影响"
+              onClick={() => {
+                if (window.PigeonStore) return window.PigeonStore.exportJson();
+                if (window.chrome?.webview)
+                  return window.chrome.webview.postMessage("export-json");
+                const link = document.createElement("a");
+                link.href = "/api/export";
+                link.download = "Guiyu-" + today() + ".json";
+                link.click();
+              }}
+            >
+              <Download size={17} aria-hidden="true" />
+              导出 JSON
+            </button>
+          )}
         </div>
       </header>
       <main>

@@ -45,11 +45,45 @@ public class Server {
     return row.has(k) ? row.get(k).getAsLong() : 0;
   }
 
+  // Stream one document or image at a time within a single SQLite snapshot.
+  static void exportJson(HttpExchange x, Connection c) throws Exception {
+    c.setAutoCommit(false);
+    try (var st = c.createStatement()) {
+      int rev = st.executeQuery("PRAGMA user_version").getInt(1);
+      if (rev == 0) {
+        send(x, 409, "请等待档案加载完成");
+        return;
+      }
+      var headers = x.getResponseHeaders();
+      headers.set("Content-Type", "application/json; charset=utf-8");
+      headers.set("Content-Disposition", "attachment; filename=\"Guiyu-" + LocalDate.now() + ".json\"");
+      headers.set("Cache-Control", "no-store");
+      x.sendResponseHeaders(200, 0);
+      try (var out = new com.google.gson.stream.JsonWriter(
+          new java.io.BufferedWriter(new java.io.OutputStreamWriter(x.getResponseBody(), UTF_8)))) {
+        out.beginObject().name("formatVersion").value(1).name("rev").value(rev);
+        out.name("rows").beginArray();
+        try (var r = st.executeQuery("SELECT doc FROM archive ORDER BY id")) {
+          while (r.next()) out.jsonValue(r.getString(1));
+        }
+        out.endArray().name("images").beginObject();
+        try (var r = st.executeQuery("SELECT keyname,image FROM photos WHERE image <> ''")) {
+          while (r.next()) out.name(r.getString(1)).value(r.getString(2));
+        }
+        out.endObject().endObject();
+      }
+    }
+  }
+
   static void api(HttpExchange x) throws Exception {
     String path = x.getRequestURI().getPath();
     try (var c = db();
         var st = c.createStatement()) {
       if (x.getRequestMethod().equals("GET")) {
+        if (path.equals("/api/export")) {
+          exportJson(x, c);
+          return;
+        }
         if (path.matches("/api/photo/[0-9]+/[0-3]")) {
           try (var q = c.prepareStatement("SELECT image FROM photos WHERE keyname=?")) {
             q.setString(1, path.substring(11));
