@@ -2,11 +2,17 @@
 
 [下载 Android APK 和 Windows x64 MSI](https://github.com/114514071107/pigeon-book/releases/latest) · [更新记录](CHANGELOG.md) · [隐私说明](PRIVACY.md) · [参与开发](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [报告安全问题](SECURITY.md)
 
+## 平台支持
+
+归羽鸽档是一款由个人自费开发和维护的免费开源软件，**目前仅支持 Android 和 Windows x64**。每台设备独立保存档案和照片，无需账号即可离线使用，两端不会自动同步。
+
+**目前没有官方 iOS 版本，也没有开发或上架 App Store 的计划。** 考虑到苹果开发者年费、设备成本和长期维护所需的时间，我会把精力集中在现有两个平台上。
+
+有意适配 iOS 的开发者，欢迎遵循项目许可证自行 Fork，也欢迎通过 [贡献指南](CONTRIBUTING.md) 参与开发。
+
 <img src="docs/directory.png" width="270" alt="模拟鸽舍列表"> <img src="docs/detail.png" width="270" alt="模拟信鸽详情">
 
 升级前请另存一份 JSON 到独立设备。首次启动会在事务中将旧照片转为二进制，保留足够空闲空间并等待完成。新版数据库不建议直接交给旧版打开。
-
-用 Android 或 Windows 离线管理信鸽。每台设备独立保存档案和照片，无需账号和数据库服务，两端不会同步。
 
 ## 许可证
 
