@@ -145,6 +145,46 @@ async function check(url) {
     await page.getByText("丢失", { exact: true }).click();
     await save();
     await page.reload();
+    await click("作育管理");
+    await page
+      .locator(".brood")
+      .filter({ hasText: seed + "C" })
+      .waitFor();
+    await page.getByLabel("搜索作育记录").fill(seed + "C");
+    await page.getByLabel("子代登记情况").selectOption("linked");
+    await click("编辑作育");
+    await click("删除");
+    await page.getByText(/请先在子代档案中/).waitFor();
+    await click("取消");
+    await page.getByLabel("搜索作育记录").fill("");
+    await page.getByLabel("子代登记情况").selectOption("pending");
+    await click("添加作育");
+    await page.selectOption("[name=ownerId]", a);
+    await fill("notes", "全棚登记");
+    await save();
+    await page.getByText("全棚登记").waitFor();
+    await click("编辑作育");
+    await fill("notes", "全棚修订");
+    await save();
+    await page.getByText("全棚修订").waitFor();
+    await click("编辑作育");
+    await click("删除");
+    await page.getByText("没有匹配的作育记录").waitFor();
+    await click("清除筛选");
+    await click("登记幼鸽");
+    assert.ok(await page.locator("[name=origin]").inputValue());
+    await click("取消");
+    await page.setViewportSize({ width: 320, height: 720 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await page.setViewportSize({ width: 375, height: 720 });
+    await click("信鸽档案");
+    console.log(
+      "PASS: breeding management search, create, edit, delete, linked child and protection",
+    );
     await click("筛选");
     await page.getByLabel("阶段").selectOption({ label: "幼鸽" });
     await click("导出数据");

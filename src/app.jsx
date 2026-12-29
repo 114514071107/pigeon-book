@@ -1,3 +1,4 @@
+import { Breeding } from "./Breeding";
 import { EventForm, eventFields } from "./Events";
 import { speed, parents } from "./eventRules";
 import { preview } from "./archive";
@@ -223,6 +224,9 @@ function App({ notice, onRestored }) {
   }, [message]);
   const [book, update] = useState({ rows: [], rev: 0 }),
     [id, select] = useState(null),
+    [manage, setManage] = useState(false),
+    [breedingFilters, setBreedingFilters] = useState({}),
+    [ownerId, setOwnerId] = useState(null),
     [tab, switchTab] = useState(0),
     [modal, show] = useState(""),
     [d, edit] = useState({}),
@@ -260,8 +264,9 @@ function App({ notice, onRestored }) {
       }),
     [],
   );
-  const kind = tabs[tab],
-    events = b?.[kind] || [];
+  const eventOwner = b || lookup.get(ownerId);
+  const kind = !b && manage ? "作育" : tabs[tab],
+    events = eventOwner?.[kind] || [];
   const births = useMemo(
     () =>
       birds.flatMap((owner) =>
@@ -269,6 +274,7 @@ function App({ notice, onRestored }) {
           owner,
           event,
           key: originKey(owner, event, i),
+          index: i,
         })),
       ),
     [birds],
@@ -279,7 +285,7 @@ function App({ notice, onRestored }) {
   );
   const isYoung = b?.stage === "幼鸽";
   function linkedChildren(i) {
-    return children.get(originKey(b, events[i], i)) || [];
+    return children.get(originKey(eventOwner, events[i], i)) || [];
   }
   useEffect(() => {
     if (!zoom) return;
@@ -343,6 +349,17 @@ function App({ notice, onRestored }) {
     warn("");
     change({});
   }
+  function registerChild(owner, key) {
+    open("档案", {
+      origin: key,
+      stage: "幼鸽",
+      country: owner.country || "中国",
+      status: "存棚",
+      unringed: true,
+      sex: "未定",
+      loft: owner.loft || "",
+    });
+  }
   function close() {
     if (!busy) open("");
   }
@@ -363,6 +380,7 @@ function App({ notice, onRestored }) {
     else if (zoom) enlarge("");
     else if (modal) close();
     else if (b) go(null);
+    else if (manage) setManage(false);
     else return false;
     return true;
   };
@@ -417,7 +435,7 @@ function App({ notice, onRestored }) {
       save(prune(rows.filter((x) => x.id !== id)), null);
   }
   function eventSave(list) {
-    save(replace({ ...b, [kind]: list }));
+    save(replace({ ...eventOwner, [kind]: list }));
   }
   function submit(e) {
     e.preventDefault();
@@ -487,6 +505,7 @@ function App({ notice, onRestored }) {
       if (modal === "状态") return save(replace({ ...b, status: d.status }));
       if (modal === "鸽舍")
         return save(replace({ ...b, loft: d.loft?.trim() }));
+      if (!eventOwner) throw Error("请选择作育鸽");
       const list = events.slice();
       if (kind === "作育" && d.mateId && !lookup.has(Number(d.mateId)))
         throw Error("配偶档案不存在，请重新选择");
@@ -612,7 +631,43 @@ function App({ notice, onRestored }) {
           <Safety births={births} rev={book.rev} onRestored={onRestored} />
         )}
         {!modal && err && <p role="alert">{err}</p>}
-        {!b ? (
+        {!b && !!book.rev && (
+          <div className="book-tabs">
+            <button aria-pressed={!manage} onClick={() => setManage(false)}>
+              信鸽档案
+            </button>
+            <button aria-pressed={manage} onClick={() => setManage(true)}>
+              作育管理
+            </button>
+          </div>
+        )}
+        {!b && manage ? (
+          <Breeding
+            births={births}
+            directory={directory}
+            state={breedingFilters}
+            change={(next) => {
+              if (
+                next.page !== breedingFilters.page &&
+                next.query === breedingFilters.query
+              )
+                window.scrollTo(0, 0);
+              setBreedingFilters(next);
+            }}
+            onSelect={chooseBird}
+            onAddBird={addBird}
+            onEdit={(item) => {
+              setOwnerId(item?.owner.id || null);
+              open(
+                "作育",
+                item?.event || { date: today() },
+                "",
+                item?.index ?? -1,
+              );
+            }}
+            onChild={({ owner, key }) => registerChild(owner, key)}
+          />
+        ) : !b ? (
           <Directory
             catalog={directory}
             filters={filters}
@@ -849,15 +904,7 @@ function App({ notice, onRestored }) {
                             <button
                               className="link"
                               onClick={() =>
-                                open("档案", {
-                                  origin: originKey(b, ev, i),
-                                  stage: "幼鸽",
-                                  country: b.country || "中国",
-                                  status: "存棚",
-                                  unringed: true,
-                                  sex: "未定",
-                                  loft: b.loft || "",
-                                })
+                                registerChild(b, originKey(b, ev, i))
                               }
                             >
                               ＋ 登记幼鸽
@@ -1106,15 +1153,39 @@ function App({ notice, onRestored }) {
               ) : modal === "鸽舍" ? (
                 field("loft", "选择或输入鸽舍名称", lofts)
               ) : (
-                <EventForm
-                  kind={modal}
-                  field={field}
-                  owner={b}
-                  birds={birds}
-                  rows={rows}
-                  draft={d}
-                  edit={edit}
-                />
+                <>
+                  {!b && modal === "作育" && (
+                    <label className="wide">
+                      作育鸽 *
+                      <select
+                        required
+                        name="ownerId"
+                        disabled={index >= 0}
+                        value={ownerId || ""}
+                        onChange={(e) => {
+                          const value = Number(e.target.value);
+                          setOwnerId(value);
+                          if (value === Number(d.mateId))
+                            edit({ ...d, mateId: "", mate: "" });
+                        }}
+                      >
+                        <option value="">请选择作育鸽</option>
+                        <LinkOptions birds={birds} />
+                      </select>
+                    </label>
+                  )}
+                  {eventOwner && (
+                    <EventForm
+                      kind={modal}
+                      field={field}
+                      owner={eventOwner}
+                      birds={birds}
+                      rows={rows}
+                      draft={d}
+                      edit={edit}
+                    />
+                  )}
+                </>
               )}
             </div>
             <footer>
@@ -1125,7 +1196,7 @@ function App({ notice, onRestored }) {
                   className="danger"
                   disabled={busy}
                   onClick={() => {
-                    if (tab === 2 && linkedChildren(index).length)
+                    if (kind === "作育" && linkedChildren(index).length)
                       return warn("请先在子代档案中解除作育关联");
                     if (confirm("删除本次记录？"))
                       eventSave(events.filter((_, i) => i !== index));

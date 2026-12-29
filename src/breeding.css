@@ -1,0 +1,96 @@
+.book-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 16px 0 0;
+}
+.book-tabs button {
+  flex: 1;
+  max-width: 160px;
+  color: #446064;
+  background: transparent;
+  font-weight: 600;
+  border: 1px solid var(--line);
+}
+.book-tabs [aria-pressed="true"] {
+  color: #075e55;
+  background: #dcefe9;
+  border-color: #97cfc2;
+}
+.breeding-tools,
+.brood-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+.breeding-tools input {
+  min-width: 0;
+  flex: 1;
+}
+.breeding-tools select {
+  width: auto;
+  max-width: 47%;
+}
+.breeding-total {
+  padding: 0 18px 16px;
+  color: #58747b;
+  font-size: 14px;
+}
+.brood {
+  border-top: 1px solid var(--line);
+  padding: 8px 18px;
+  overflow-wrap: anywhere;
+}
+.brood .brood-line {
+  flex-wrap: wrap;
+  padding: 0;
+}
+.brood-line button:last-child {
+  margin-left: auto;
+}
+.brood-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  background: #f3f8f7;
+  padding: 12px;
+  border-radius: 10px;
+  color: #58747b;
+  font-size: 13px;
+}
+.brood-pair span {
+  display: block;
+  margin-top: 9px;
+}
+.brood .link {
+  font-size: 15px;
+  padding: 4px 0;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+.brood p {
+  white-space: pre-wrap;
+  font-size: 14px;
+  margin: 10px 0;
+}
+.breeding aside button {
+  margin: auto;
+}
+@media (max-width: 520px) {
+  .breeding-tools,
+  .brood {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .breeding-tools input,
+  .breeding-tools select {
+    font-size: 14px;
+    padding: 8px;
+  }
+  .brood-line {
+    gap: 4px;
+  }
+}
