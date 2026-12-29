@@ -421,6 +421,7 @@ async function check(url) {
     await page.reload();
     await click("训赛管理");
     await click("比赛");
+    await page.getByText(/春季测试赛/).waitFor();
     await click("比赛记录");
     await page.getByText(/春季测试赛/).waitFor();
     console.log(

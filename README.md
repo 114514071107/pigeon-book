@@ -1,4 +1,4 @@
-# 归羽鸽档 1.6.0
+# 归羽鸽档 1.6.1
 
 [下载 Android APK 和 Windows x64 MSI](https://github.com/114514071107/pigeon-book/releases/latest) · [更新记录](CHANGELOG.md) · [隐私说明](PRIVACY.md) · [参与开发](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [报告安全问题](SECURITY.md)
 
@@ -12,7 +12,11 @@
 
 <img src="docs/directory.png" width="270" alt="模拟鸽舍列表"> <img src="docs/detail.png" width="270" alt="模拟信鸽详情">
 
-升级前请另存一份 JSON 到独立设备。首次启动会在事务中将旧照片转为二进制，保留足够空闲空间并等待完成。新版数据库不建议直接交给旧版打开。
+## 从 1.5.0 升级
+
+先导出 JSON 留作备份。使用同一设备、同一 Windows 用户和相同安装方式直接覆盖安装即可，保留原数据目录，无需手动转换或重新导入。Android 请勿卸载或清除应用数据。换设备时可直接导入 1.5.0 的完整 JSON，导入会替换目标设备的档案。
+
+宽屏左侧、手机底部均有四个入口。信鸽档案用于查询和鸽舍统计，作育管理汇总配对与子代，训赛管理分开查看训练和比赛，足环管理用于入库和分配。旧训赛归入对应类型的历史记录。
 
 ## 许可证
 

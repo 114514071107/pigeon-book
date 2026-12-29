@@ -71,7 +71,7 @@ export function Breeding({
           <input
             type="search"
             aria-label="搜索作育记录"
-            placeholder="环号、昵称、子代或备注"
+            placeholder="环号、编号或昵称"
             value={state.query || ""}
             onChange={(e) =>
               change({ ...state, query: e.target.value, page: 0 })
@@ -89,7 +89,7 @@ export function Breeding({
             <option value="linked">已关联子代</option>
           </select>
         </div>
-        <div className="book-tabs" style={{ margin: "0 12px 12px" }}>
+        <div className="book-tabs">
           {["", "进行中", "已完成"].map((p) => (
             <button
               key={p}

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { caption, compact, today } from "./archive";
+import { MapPin, Trophy, Navigation } from "lucide-react";
 import { speed } from "./eventRules";
 function distance(a, b) {
   const parse = (s) =>
@@ -20,10 +21,17 @@ function distance(a, b) {
     Math.cos(x) * Math.cos(u) * Math.sin((y - v) / 2) ** 2;
   return (12742 * Math.asin(Math.sqrt(Math.min(1, h)))).toFixed(3);
 }
-export function Flights({ birds, rows, save, busy, onSelect, lofts }) {
-  const [type, setType] = useState("训练"),
-    [done, finish] = useState(false),
-    [draft, set] = useState(null),
+export function Flights({
+  birds,
+  rows,
+  save,
+  busy,
+  onSelect,
+  lofts,
+  view,
+  setView,
+}) {
+  const [draft, set] = useState(null),
     [q, search] = useState(""),
     [selected, pick] = useState([]),
     [limit, more] = useState(30);
@@ -39,6 +47,16 @@ export function Flights({ birds, rows, save, busy, onSelect, lofts }) {
       b.event.date.localeCompare(a.event.date),
     );
   }, [birds]);
+  const type =
+    view.type ||
+    (groups.some((g) => g.event.type === "比赛") &&
+    !groups.some((g) => g.event.type === "训练")
+      ? "比赛"
+      : "训练");
+  const tasks = groups.filter((g) => g.event.type === type);
+  const active = tasks.filter((g) => g.event.phase === "进行中").length;
+  const done = view.done ?? (tasks.length > 0 && !active);
+  const finish = (done) => setView({ type, done });
   const list = groups.filter(
     (g) => g.event.type === type && (g.event.phase !== "进行中") === done,
   );
@@ -115,6 +133,7 @@ export function Flights({ birds, rows, save, busy, onSelect, lofts }) {
       {draft ? (
         <article>
           <form onSubmit={submit}>
+            <h2>任务与路线</h2>
             <div className="op-grid">
               {Object.entries({
                 task: "任务名称",
@@ -158,6 +177,7 @@ export function Flights({ birds, rows, save, busy, onSelect, lofts }) {
             {(draft.homeGPS || draft.releaseGPS) && !km && (
               <p>请填写两组有效坐标或清空坐标后手填空距。</p>
             )}
+            <h2>选择信鸽</h2>
             <p>
               已选 {selected.length} 羽 · 途经{" "}
               {draft.towns?.split(/[,，]/).filter((x) => x.trim()).length || 0}{" "}
@@ -202,31 +222,37 @@ export function Flights({ birds, rows, save, busy, onSelect, lofts }) {
         </article>
       ) : (
         <>
-          <div className="book-tabs">
-            {["训练", "比赛"].map((x) => (
-              <button
-                key={x}
-                aria-pressed={type === x}
-                onClick={() => setType(x)}
-              >
-                {x}
-              </button>
-            ))}
-          </div>
-          <div className="book-tabs">
-            {[false, true].map((x) => (
-              <button
-                key={String(x)}
-                aria-pressed={done === x}
-                onClick={() => finish(x)}
-              >
-                {type}
-                {x ? "记录" : "中"}
-              </button>
-            ))}
+          <div className="flight-switch">
+            <div className="book-tabs" aria-label="训赛类型">
+              {["训练", "比赛"].map((x) => (
+                <button
+                  key={x}
+                  aria-pressed={type === x}
+                  onClick={() => setView({ type: x })}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+            <div className="book-tabs">
+              {[false, true].map((x) => (
+                <button
+                  key={String(x)}
+                  aria-pressed={done === x}
+                  onClick={() => finish(x)}
+                >
+                  {type}
+                  {x ? "记录" : "中"}
+                  <span aria-hidden="true">
+                    {x ? tasks.length - active : active}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
           {!list.length && (
-            <aside>
+            <aside className="empty-flight">
+              {type === "训练" ? <Navigation /> : <Trophy />}
               {birds.length ? "暂无相关任务" : "请先在信鸽档案添加信鸽"}
             </aside>
           )}
@@ -235,10 +261,13 @@ export function Flights({ birds, rows, save, busy, onSelect, lofts }) {
               <strong>
                 {e.date} · {e.task || type} · {members.length} 羽
               </strong>
-              <p>
-                {[e.loft, e.place].filter(Boolean).join(" → ")}{" "}
-                {e.km && e.km + " 公里"}
-              </p>
+              {(e.loft || e.place || e.km) && (
+                <p className="route-line">
+                  <MapPin size={16} />
+                  {[e.loft, e.place].filter(Boolean).join(" → ")}{" "}
+                  {e.km && e.km + " 公里"}
+                </p>
+              )}
               {e.towns && <p>途经 {e.towns}</p>}
               {members.map(({ bird, event }) => (
                 <button

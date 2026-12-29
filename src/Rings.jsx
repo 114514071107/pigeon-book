@@ -59,10 +59,11 @@ export function Rings({ rows, next, save, busy, onSelect }) {
   return (
     <div className="operations">
       <section>
-        <h1>普通足环</h1>
+        <h1>足环管理</h1>
       </section>
       <article>
         <form onSubmit={generate}>
+          <h2>普通环批量入库</h2>
           <div className="op-grid">
             {Object.entries({
               year: "起始年份",
@@ -88,7 +89,9 @@ export function Rings({ rows, next, save, busy, onSelect }) {
             ))}
           </div>
           {error && <p role="alert">{error}</p>}
-          <button disabled={busy}>生成足环号</button>
+          <button className={batch.length ? "" : "primary"} disabled={busy}>
+            生成足环号
+          </button>
           {batch.length > 0 && (
             <>
               <p>
@@ -118,12 +121,13 @@ export function Rings({ rows, next, save, busy, onSelect }) {
           )}
         </form>
       </article>
-      <article>
+      <article className="inventory">
         <h2>
           库存 {stock.length} 枚 · 空闲{" "}
           {stock.filter((x) => !x.assigned).length} 枚
         </h2>
         <input
+          aria-label="搜索足环"
           placeholder="搜索足环"
           type="search"
           value={query}
