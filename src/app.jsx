@@ -1,3 +1,6 @@
+import { Compare } from "./Pair";
+import { Rings, inventory } from "./Rings";
+import { Flights } from "./Flights";
 import { Breeding } from "./Breeding";
 import { EventForm, eventFields } from "./Events";
 import { speed, parents } from "./eventRules";
@@ -241,6 +244,10 @@ function App({ notice, onRestored }) {
   const rows = book.rows;
   const directory = useMemo(() => catalog(rows), [rows]);
   const { birds, lofts, lookup, children, nextId } = directory;
+  const stock = useMemo(
+    () => inventory(rows).filter((x) => !x.assigned),
+    [rows],
+  );
   const b = lookup.get(id),
     next = Math.max(book.rev + 1, nextId);
   const listScroll = useRef(0);
@@ -405,6 +412,7 @@ function App({ notice, onRestored }) {
         listScroll.current = 0;
         filter({});
       }
+      return true;
     } catch (e) {
       warn(e.message);
     } finally {
@@ -507,6 +515,16 @@ function App({ notice, onRestored }) {
         return save(replace({ ...b, loft: d.loft?.trim() }));
       if (!eventOwner) throw Error("请选择作育鸽");
       const list = events.slice();
+      if (
+        kind === "作育" &&
+        d.pairCode?.trim() &&
+        births.some(
+          (x) =>
+            x.event !== events[index] &&
+            compact(x.event.pairCode) === compact(d.pairCode),
+        )
+      )
+        throw Error("配对编号已存在");
       if (kind === "作育" && d.mateId && !lookup.has(Number(d.mateId)))
         throw Error("配偶档案不存在，请重新选择");
       if (index < 0)
@@ -636,12 +654,47 @@ function App({ notice, onRestored }) {
             <button aria-pressed={!manage} onClick={() => setManage(false)}>
               信鸽档案
             </button>
-            <button aria-pressed={manage} onClick={() => setManage(true)}>
+            <button
+              aria-pressed={manage === true}
+              onClick={() => setManage(true)}
+            >
               作育管理
+            </button>
+            <button
+              aria-pressed={manage === "flights"}
+              onClick={() => setManage("flights")}
+            >
+              训赛管理
+            </button>
+            <button
+              aria-pressed={manage === "rings"}
+              onClick={() => setManage("rings")}
+            >
+              足环管理
             </button>
           </div>
         )}
-        {!b && manage ? (
+        {!b && manage === "rings" ? (
+          <Rings
+            rows={rows}
+            next={next}
+            busy={busy}
+            save={save}
+            onSelect={chooseBird}
+          />
+        ) : !b && manage === "flights" ? (
+          <Flights
+            rows={rows}
+            birds={birds}
+            lofts={lofts}
+            busy={busy}
+            save={save}
+            onSelect={(value) => {
+              chooseBird(value);
+              switchTab(3);
+            }}
+          />
+        ) : !b && manage ? (
           <Breeding
             births={births}
             directory={directory}
@@ -813,6 +866,13 @@ function App({ notice, onRestored }) {
                     </button>
                   </section>
                   <p>点选位置可添加或修改血统</p>
+                  <Compare
+                    key={b.id}
+                    bird={b}
+                    birds={birds}
+                    rows={rows}
+                    rev={book.rev}
+                  />
                   <div className="tree">
                     {paths.map((p, i) => {
                       const r = parent(rows, b, p),
@@ -870,11 +930,12 @@ function App({ notice, onRestored }) {
                           onClick={() => open(kind, ev, "", i)}
                         >
                           <strong>
-                            {ev.date} {ev.type}
+                            {ev.date} {ev.type} {ev.task} {ev.phase}
                           </strong>
                           <span>
                             {Object.entries(eventFields[kind])
-                              .slice(tab === 3 ? 2 : 1)
+                              .slice(tab === 3 ? 2 : 0)
+                              .filter(([k]) => k !== "date" && k !== "phase")
                               .map(([k, t]) =>
                                 k === "mate" && lookup.has(Number(ev.mateId))
                                   ? t +
@@ -968,6 +1029,27 @@ function App({ notice, onRestored }) {
                       >
                         <option value="">未关联</option>
                         <BirthOptions births={births} omit={d.id} />
+                      </select>
+                    </label>
+                  )}
+                  {d.country === "中国" && stock.length > 0 && (
+                    <label className="wide">
+                      从空闲足环选择
+                      <select
+                        value={
+                          stock.some((x) => x.poolNumber === d.ring) &&
+                          !d.unringed
+                            ? d.ring
+                            : ""
+                        }
+                        onChange={(e) =>
+                          edit({ ...d, ring: e.target.value, unringed: false })
+                        }
+                      >
+                        <option value="">手动填写</option>
+                        {stock.map((x) => (
+                          <option key={x.id}>{x.poolNumber}</option>
+                        ))}
                       </select>
                     </label>
                   )}
@@ -1176,6 +1258,7 @@ function App({ notice, onRestored }) {
                   )}
                   {eventOwner && (
                     <EventForm
+                      rev={book.rev}
                       kind={modal}
                       field={field}
                       owner={eventOwner}

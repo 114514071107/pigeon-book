@@ -122,6 +122,7 @@ async function check(url) {
       } else {
         await page.selectOption("[name=mateId]", a);
         await page.getByText(/直系血缘/).waitFor();
+        await page.locator(".pair-report b").getByText("25.00%").waitFor();
         await page.selectOption("[name=mateId]", "");
       }
       await fill("notes", seed + type);
@@ -384,6 +385,47 @@ async function check(url) {
     await click("删除档案");
     await page.locator(".safety").waitFor();
     console.log("PASS: CSV preview, cancel, append and export");
+    await click("足环管理");
+    await page.getByLabel("足环地区码").fill("02");
+    await page.getByLabel("起始流水号").fill("00009");
+    await page.getByLabel("足环数量").fill("3");
+    await click("生成足环号");
+    await click("确认入库");
+    await page.getByText(/库存 3 枚/).waitFor();
+    await click("生成足环号");
+    await page.getByText(/足环已存在或已使用/).waitFor();
+    await click("信鸽档案");
+    await click("添加信鸽");
+    await choose("category", "普赛");
+    await page.getByLabel("从空闲足环选择").selectOption({ index: 1 });
+    await save();
+    await click("返回");
+    await click("足环管理");
+    await page.getByText(/空闲 2 枚/).waitFor();
+    await click("训赛管理");
+    await click("比赛");
+    await click("添加比赛");
+    for (const [name, value] of Object.entries({
+      任务名称: "春季测试赛",
+      鸽棚地址: "北棚",
+      放飞地: "城南",
+      鸽棚坐标: "30,110",
+      放飞坐标: "31,110",
+    }))
+      await page.getByLabel(name, { exact: true }).fill(value);
+    assert.equal(await page.getByLabel("空距（公里）").inputValue(), "111.195");
+    await page.locator(".flight-pick input").first().check();
+    await click("开始比赛");
+    await click("结束比赛");
+    await page.getByText("暂无相关任务").waitFor();
+    await page.reload();
+    await click("训赛管理");
+    await click("比赛");
+    await click("比赛记录");
+    await page.getByText(/春季测试赛/).waitFor();
+    console.log(
+      "PASS: batch inventory, assignment, conflict, flight distance, finish and reload",
+    );
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

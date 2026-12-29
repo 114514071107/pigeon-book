@@ -131,7 +131,7 @@ export function prune(result) {
     seen.add(r.id);
   }
   result.filter((r) => !r.stub).forEach(visit);
-  return result.filter((r) => seen.has(r.id));
+  return result.filter((r) => r.poolNumber || seen.has(r.id));
 }
 export const detail = (rows, b, k) =>
   k === "ring"

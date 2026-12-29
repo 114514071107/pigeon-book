@@ -35,6 +35,11 @@ function validate(data, images) {
         check(typeof value === "boolean");
       else check(value == null || typeof value === "string");
     }
+    if (row.poolNumber)
+      check(
+        row.stub && /^\d{4}-\d{2}-\d{1,10}$/.test(row.poolNumber),
+        "库存足环无效",
+      );
     if (row.stub) continue;
     count++;
     const ring = compact(row.ring);
@@ -79,7 +84,10 @@ function validate(data, images) {
     }
   }
   check(!images.size, "照片与档案不匹配");
-  check(count, "文件中没有信鸽，已阻止空备份覆盖");
+  check(
+    count || data.rows.some((x) => x.poolNumber),
+    "文件中没有信鸽，已阻止空备份覆盖",
+  );
   const done = new Set(),
     path = new Set();
   function visit(n) {
@@ -172,7 +180,13 @@ async function stage(file, send, progress) {
     }
   }
   if (rows.length) await send("append", { rows, images: {} });
-  return { name: file.name, count: data.rows.length, birds, photos };
+  return {
+    name: file.name,
+    count: data.rows.length,
+    birds,
+    photos,
+    stock: data.rows.filter((x) => x.poolNumber).length,
+  };
 }
 
 export function Restore({ onCsv, rev, current, undo, onRestored }) {
@@ -204,7 +218,9 @@ export function Restore({ onCsv, rev, current, undo, onRestored }) {
     setBusy("正在读取备份…");
     setError("");
     try {
-      setPreview(await stage(file, send, setBusy));
+      const result = await stage(file, send, setBusy);
+      check(result.birds || !current, "仅含足环的备份不能覆盖现有信鸽");
+      setPreview(result);
     } catch (err) {
       await discard();
       setError(
@@ -267,7 +283,8 @@ export function Restore({ onCsv, rev, current, undo, onRestored }) {
             <>
               <p>{preview.name}</p>
               <strong>
-                {preview.birds} 羽信鸽 · {preview.photos} 张照片
+                {preview.birds} 羽信鸽 · {preview.photos} 张照片 ·{" "}
+                {preview.stock} 枚库存足环
               </strong>
               <p>
                 将替换本机全部 {current}{" "}
