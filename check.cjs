@@ -36,6 +36,10 @@ async function check(url) {
     assert.equal(await page.locator(".workspace-nav button").count(), 3);
     await click("足环管理");
     await page.locator(".inventory").waitFor();
+    await click("生成足环号");
+    await page.getByText("请填写足环地区码").waitFor();
+    await page.getByLabel("足环地区码").fill("1");
+    await page.getByText("请输入 2 位地区码").waitFor();
     assert.equal(await page.evaluate(() => window.goBack()), true);
     await click("添加信鸽");
     for (const width of [320, 380, 381, 412]) {
@@ -52,6 +56,16 @@ async function check(url) {
         "narrow form " + width,
       );
     }
+    await click("保存");
+    await page.getByText("请选择类别").waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement.name),
+      "category",
+    );
+    await choose("category", "留种");
+    await page.getByText("请填写年份").waitFor();
+    await page.getByText("此鸽无环号").click();
+    assert.equal(await page.locator(".field-issue").count(), 0);
     await click("取消");
     await page.setViewportSize({ width: 375, height: 720 });
     await create("A");
@@ -192,6 +206,11 @@ async function check(url) {
     await page.getByText("全棚修订").waitFor();
     await click("编辑作育");
     await click("删除");
+    await page.locator(".confirmation").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".confirmation").waitFor({ state: "detached" });
+    await click("删除");
+    await click("确认删除");
     await page.getByText("没有匹配的作育记录").waitFor();
     await click("清除筛选");
     await click("登记幼鸽");
@@ -244,6 +263,7 @@ async function check(url) {
       .waitFor();
     await page.locator("dialog").getByText("返回").click();
     await click("删除档案");
+    await click("确认删除");
     await page.getByRole("heading", { name: /我的信鸽/ }).waitFor();
     await page.reload();
     await bird("B");
@@ -253,6 +273,7 @@ async function check(url) {
       await page.getByText(seed + type + "改", { exact: false }).waitFor();
       await page.locator(".entry").click();
       await click("删除");
+      await click("确认删除");
       await page.locator(".entry").waitFor({ state: "detached" });
     }
     await click("血统");
@@ -279,8 +300,10 @@ async function check(url) {
     await click("返回");
     await bird("B");
     await click("删除档案");
+    await click("确认删除");
     await bird("A");
     await click("删除档案");
+    await click("确认删除");
     await page.getByRole("heading", { name: /我的信鸽/ }).waitFor();
     const restore = async (data) => {
       await click("导入恢复");
@@ -356,8 +379,10 @@ async function check(url) {
     await bird("B");
     await page.locator(".cover img").waitFor();
     await click("删除档案");
+    await click("确认删除");
     await bird("A");
     await click("删除档案");
+    await click("确认删除");
     await page.locator(".safety").waitFor();
     console.log(
       "PASS: daily backup, DB check, recovered linked birds and photo",
@@ -405,6 +430,7 @@ async function check(url) {
       .filter({ hasText: seed + "-007" })
       .click();
     await click("删除档案");
+    await click("确认删除");
     await page.locator(".safety").waitFor();
     console.log("PASS: CSV preview, cancel, append and export");
     await click("足环管理");
@@ -427,6 +453,9 @@ async function check(url) {
     await click("训赛管理");
     await click("比赛");
     await click("添加比赛");
+    await page.locator(".flight-pick input").first().check();
+    await click("开始比赛");
+    await page.getByText("请填写任务名称").waitFor();
     for (const [name, value] of Object.entries({
       任务名称: "春季测试赛",
       鸽棚地址: "北棚",

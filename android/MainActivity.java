@@ -178,7 +178,11 @@ public class MainActivity extends Activity {
   volatile byte[] pending, csvBytes;
 
   void toast(String text) {
-    android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show();
+    view.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('guiyu-notice',{detail:{text:"
+            + JSONObject.quote(text)
+            + ",error:" + (text.contains("失败") || text.startsWith("无法"))
+            + ",pending:" + text.startsWith("正在") + "}}))", null);
   }
 
   @Override

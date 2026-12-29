@@ -1,3 +1,4 @@
+import { Form, Issue } from "./Feedback";
 import React, { useState } from "react";
 import { compact, today, caption } from "./archive";
 export function inventory(rows) {
@@ -10,7 +11,7 @@ export function inventory(rows) {
     .filter((x) => x.stub && x.poolNumber)
     .map((x) => ({ ...x, assigned: used.get(compact(x.poolNumber)) }));
 }
-export function Rings({ rows, next, save, busy, onSelect }) {
+export function Rings({ ask, rows, next, save, busy, onSelect }) {
   const [data, set] = useState({
     year: today().slice(0, 4),
     region: "",
@@ -62,7 +63,7 @@ export function Rings({ rows, next, save, busy, onSelect }) {
         <h1>足环管理</h1>
       </section>
       <article>
-        <form onSubmit={generate}>
+        <Form onSubmit={generate}>
           <h2>普通环批量入库</h2>
           <div className="op-grid">
             {Object.entries({
@@ -74,7 +75,25 @@ export function Rings({ rows, next, save, busy, onSelect }) {
               <label key={k}>
                 {v}
                 <input
+                  name={k}
+                  aria-label={v}
                   required
+                  pattern={
+                    {
+                      year: "[0-9]{4}",
+                      region: "[0-9]{2}",
+                      serial: "[0-9]{1,10}",
+                      count: "0*([1-9][0-9]{0,2}|1000)",
+                    }[k]
+                  }
+                  data-format={
+                    {
+                      year: "年份应为 4 位数字",
+                      region: "请输入 2 位地区码",
+                      serial: "请输入 1 至 10 位数字",
+                      count: "数量应为 1 至 1000 枚",
+                    }[k]
+                  }
                   inputMode="numeric"
                   maxLength={10}
                   placeholder={k === "region" ? "01" : "00001"}
@@ -85,6 +104,7 @@ export function Rings({ rows, next, save, busy, onSelect }) {
                     set({ ...data, [k]: e.target.value });
                   }}
                 />
+                <Issue name={k} aria-label={v} />
               </label>
             ))}
           </div>
@@ -119,7 +139,7 @@ export function Rings({ rows, next, save, busy, onSelect }) {
               </button>
             </>
           )}
-        </form>
+        </Form>
       </article>
       <article className="inventory">
         <h2>
@@ -144,10 +164,15 @@ export function Rings({ rows, next, save, busy, onSelect }) {
               <button
                 disabled={busy}
                 onClick={() => {
-                  if (confirm("移除空闲足环 " + x.poolNumber + "？")) {
-                    show([]);
-                    save(rows.filter((r) => r.id !== x.id));
-                  }
+                  ask(
+                    "移除空闲足环？",
+                    x.poolNumber + " 将从库存移除。",
+                    "确认移除",
+                    () => {
+                      show([]);
+                      save(rows.filter((r) => r.id !== x.id));
+                    },
+                  );
                 }}
               >
                 空闲 · 移除

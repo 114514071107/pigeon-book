@@ -71,9 +71,9 @@ internal sealed class GuiyuWindow : Form {
                     // Publish only a complete file and never replace an existing export.
                     File.Move(temp, destination);
                     temp = null;
-                    if (!IsDisposed) MessageBox.Show(this, (csv == null ? "全部档案和照片已保存到\n" : "CSV 基本档案已保存到\n") + destination, Text);
+                    if (!IsDisposed) browser.CoreWebView2.PostWebMessageAsString("saved:" + (csv == null ? "全部档案和照片已保存到\n" : "CSV 基本档案已保存到\n") + destination);
                     return;
-                } catch (Exception error) {
+                } catch (Exception) {
                     if (IsDisposed) return;
                     if (!triedLocal) {
                         triedLocal = true;
@@ -85,7 +85,7 @@ internal sealed class GuiyuWindow : Form {
                             continue;
                         } catch (IOException) {} catch (UnauthorizedAccessException) {}
                     }
-                    MessageBox.Show(this, "无法导出，请检查空间或另选位置。\n" + error.GetBaseException().Message, Text);
+                    browser.CoreWebView2.PostWebMessageAsString("failed:无法导出，请检查空间或另选位置。");
                     using (var dialog = new SaveFileDialog()) {
                         dialog.Title = "保存失败，请选择其他位置或文件名";
                         dialog.Filter = csv == null ? "JSON 文件 (*.json)|*.json" : "CSV 文件 (*.csv)|*.csv";
@@ -135,7 +135,7 @@ internal sealed class GuiyuWindow : Form {
                             try {
                                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(profile),"backup-folder.txt"),picker.SelectedPath);
                                 core.PostWebMessageAsString("backup-folder");
-                            } catch (Exception ex) { MessageBox.Show(this, ex.Message, Text); }
+                            } catch (Exception) { core.PostWebMessageAsString("failed:无法使用该备份目录，请重新选择"); }
                         }
                     }
                 }

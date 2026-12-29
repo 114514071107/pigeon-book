@@ -1,3 +1,4 @@
+import { Form, Issue, useConfirmation, Notice } from "./Feedback";
 import { Compare } from "./Pair";
 import { Rings, inventory } from "./Rings";
 import { Flights } from "./Flights";
@@ -52,6 +53,7 @@ import "./app.css";
 import "./book.css";
 import "./polish.css";
 import "./navigation.css";
+import "./feedback.css";
 import { Bird, Network, Navigation, CircleDot } from "lucide-react";
 const sections = [
   ["directory", "信鸽档案", Bird, "鸽舍与足环库存"],
@@ -108,6 +110,7 @@ function Options({ items }) {
   ));
 }
 function Ring({ draft, set }) {
+  const [failedRing, fail] = useState(null);
   const [split, toggle] = useState(
     !draft.ring || /^\d{4}-\d{2}-\d+$/.test(draft.ring),
   );
@@ -145,6 +148,14 @@ function Ring({ draft, set }) {
                 <input
                   key={label}
                   aria-label={label}
+                  data-issue="ring"
+                  data-format={
+                    [
+                      "年份应为 4 位数字",
+                      "地区码应为 2 位数字",
+                      "流水号只能包含数字",
+                    ][i]
+                  }
                   placeholder={label}
                   inputMode="numeric"
                   required
@@ -183,6 +194,14 @@ function Ring({ draft, set }) {
               />
             )}
           </div>
+          <Issue
+            name="ring"
+            hint={
+              !divided && failedRing === draft.ring
+                ? "请按年份、地区码、流水号填写，例如 2026-01-00001"
+                : ""
+            }
+          />
           {draft.country === "中国" && (
             <button
               type="button"
@@ -190,8 +209,7 @@ function Ring({ draft, set }) {
               onClick={() => {
                 if (divided) toggle(false);
                 else if (!draft.ring) toggle(true);
-                else if (!paste(draft.ring))
-                  alert("请填写可拆分的中国标准环号");
+                else if (!paste(draft.ring)) fail(draft.ring);
               }}
             >
               {divided ? "切换完整环号输入" : "切换三段输入"}
@@ -226,6 +244,7 @@ const LinkOptions = React.memo(function LinkOptions({ birds, omit }) {
     ));
 });
 function App({ notice, onRestored }) {
+  const [ask, confirmation] = useConfirmation();
   const [message, setMessage] = useState(notice);
   useEffect(() => {
     if (!message) return;
@@ -385,6 +404,11 @@ function App({ notice, onRestored }) {
     warn("");
   }
   window.goBack = () => {
+    const top = document.querySelector("dialog.confirmation[open]");
+    if (top) {
+      top.dispatchEvent(new Event("cancel"));
+      return true;
+    }
     const panel = document.querySelector("dialog.safety-panel[open]");
     if (panel) {
       panel.dispatchEvent(new Event("cancel"));
@@ -441,14 +465,12 @@ function App({ notice, onRestored }) {
       return warn("请先解除作育记录中的配偶关联");
     if (rows.some((x) => x.f === id || x.m === id))
       return warn("这羽鸽子已被其他血统引用，请先解除关联");
-    if (
-      confirm(
-        "删除 " +
-          caption(b) +
-          " 和它的照片、作育、训赛记录？可在回收站找回，保留 30 天。",
-      )
-    )
-      save(prune(rows.filter((x) => x.id !== id)), null);
+    ask(
+      "删除这羽信鸽？",
+      caption(b) + " 的档案、照片和作育、训赛记录将移入回收站，30 天内可恢复。",
+      "确认删除",
+      () => save(prune(rows.filter((x) => x.id !== id)), null),
+    );
   }
   function eventSave(list) {
     save(replace({ ...eventOwner, [kind]: list }));
@@ -546,6 +568,7 @@ function App({ notice, onRestored }) {
   function field(key, label, choices, must = false, strict = false) {
     const props = {
       name: key,
+      "aria-label": label,
       value: d[key] ?? "",
       onChange: (e) => set(key, e.target.value),
       required: must,
@@ -576,6 +599,7 @@ function App({ notice, onRestored }) {
             maxLength={key === "young" ? 500 : 64}
           />
         )}
+        <Issue name={key} />
         {choices && !strict && (
           <datalist id={"list-" + key}>
             <Options items={choices} />
@@ -584,16 +608,16 @@ function App({ notice, onRestored }) {
       </label>
     );
   }
-  function ancestor(p) {
+  function ancestor(p, approved = false) {
     const owner = parent(rows, b, p.slice(0, -1)),
       side = p.endsWith("f") ? "father" : "mother";
-    if (
-      owner &&
-      owner.id !== b.id &&
-      !owner.stub &&
-      !confirm("该祖先被多个档案共用，修改会同步影响其他血统，继续吗？")
-    )
-      return;
+    if (owner && owner.id !== b.id && !owner.stub && !approved)
+      return ask(
+        "修改共用祖先？",
+        "其他引用这羽祖先的血统也会同步更新。",
+        "继续修改",
+        () => ancestor(p, true),
+      );
     const old = parent(rows, b, p);
     open(
       "血统",
@@ -719,6 +743,7 @@ function App({ notice, onRestored }) {
           <div className="page-content" key={b ? "detail" : manage}>
             {!b && manage === "rings" ? (
               <Rings
+                ask={ask}
                 rows={rows}
                 next={next}
                 busy={busy}
@@ -1044,7 +1069,7 @@ function App({ notice, onRestored }) {
             close();
           }}
         >
-          <form onSubmit={submit}>
+          <Form onSubmit={submit}>
             <section>
               <h2>
                 {modal === "档案"
@@ -1219,8 +1244,12 @@ function App({ notice, onRestored }) {
                       type="button"
                       className="danger"
                       onClick={() => {
-                        if (confirm("解除这一分支的关联？原档案会保留。"))
-                          save(lineage(rows, b, path, null, true));
+                        ask(
+                          "解除血统关联？",
+                          "仅解除这一分支的关联，原档案会保留。",
+                          "确认解除",
+                          () => save(lineage(rows, b, path, null, true)),
+                        );
                       }}
                     >
                       解除关联
@@ -1295,6 +1324,7 @@ function App({ notice, onRestored }) {
                       <select
                         required
                         name="ownerId"
+                        aria-label="作育鸽"
                         disabled={index >= 0}
                         value={ownerId || ""}
                         onChange={(e) => {
@@ -1307,6 +1337,7 @@ function App({ notice, onRestored }) {
                         <option value="">请选择作育鸽</option>
                         <LinkOptions birds={birds} />
                       </select>
+                      <Issue name="ownerId" aria-label="作育鸽" />
                     </label>
                   )}
                   {eventOwner && (
@@ -1334,8 +1365,12 @@ function App({ notice, onRestored }) {
                   onClick={() => {
                     if (kind === "作育" && linkedChildren(index).length)
                       return warn("请先在子代档案中解除作育关联");
-                    if (confirm("删除本次记录？"))
-                      eventSave(events.filter((_, i) => i !== index));
+                    ask(
+                      "删除这条" + kind + "记录？",
+                      "删除后无法从回收站恢复。",
+                      "确认删除",
+                      () => eventSave(events.filter((_, i) => i !== index)),
+                    );
                   }}
                 >
                   删除
@@ -1350,9 +1385,11 @@ function App({ notice, onRestored }) {
                 </button>
               )}
             </footer>
-          </form>
+          </Form>
         </dialog>
       )}
+      {confirmation}
+      <Notice />
       {zoom && (
         <button className="zoom" onClick={() => enlarge("")}>
           <img src={zoom} />

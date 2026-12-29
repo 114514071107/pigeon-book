@@ -1,4 +1,4 @@
-# 归羽鸽档 1.6.3
+# 归羽鸽档 1.6.4
 
 [下载 Android APK 和 Windows x64 MSI](https://github.com/114514071107/pigeon-book/releases/latest) · [更新记录](CHANGELOG.md) · [隐私说明](PRIVACY.md) · [参与开发](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [报告安全问题](SECURITY.md)
 

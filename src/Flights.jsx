@@ -1,3 +1,4 @@
+import { Form, Issue } from "./Feedback";
 import React, { useState, useMemo } from "react";
 import { caption, compact, today } from "./archive";
 import { MapPin, Trophy, Navigation } from "lucide-react";
@@ -132,7 +133,7 @@ export function Flights({
       </section>
       {draft ? (
         <article>
-          <form onSubmit={submit}>
+          <Form onSubmit={submit}>
             <h2>任务与路线</h2>
             <div className="op-grid">
               {Object.entries({
@@ -151,6 +152,8 @@ export function Flights({
                     type={
                       k === "date" ? "date" : k === "km" ? "number" : "text"
                     }
+                    name={k}
+                    aria-label={label}
                     required={["task", "date", "loft", "place"].includes(k)}
                     pattern={
                       ["task", "loft", "place"].includes(k)
@@ -166,6 +169,7 @@ export function Flights({
                     readOnly={k === "km" && !!km}
                     onChange={(e) => set({ ...draft, [k]: e.target.value })}
                   />
+                  <Issue name={k} aria-label={label} />
                 </label>
               ))}
             </div>
@@ -218,7 +222,7 @@ export function Flights({
             >
               开始{type}
             </button>
-          </form>
+          </Form>
         </article>
       ) : (
         <>
