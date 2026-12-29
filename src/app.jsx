@@ -1376,4 +1376,17 @@ function ArchiveRoot() {
     />
   );
 }
+if (!CSS.supports("selector(:focus-visible)")) {
+  const root = document.documentElement;
+  window.addEventListener(
+    "pointerdown",
+    () => root.classList.remove("keyboard-focus"),
+    true,
+  );
+  window.addEventListener(
+    "keydown",
+    () => root.classList.add("keyboard-focus"),
+    true,
+  );
+}
 createRoot(document.getElementById("root")).render(<ArchiveRoot />);

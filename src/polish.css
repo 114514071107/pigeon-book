@@ -93,6 +93,23 @@ button {
     background-color 0.13s,
     color 0.13s;
 }
+button,
+summary {
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus,
+summary:focus {
+  outline: none;
+}
+button:focus-visible,
+summary:focus-visible {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+/* Older Android WebViews lack :focus-visible. */
+.keyboard-focus button:focus,
+.keyboard-focus summary:focus {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
 button:active:not(:disabled) {
   background: #d1e8df;
 }
@@ -108,10 +125,13 @@ button:disabled {
 .primary:active:not(:disabled) {
   background: #06483e;
 }
-:focus-visible,
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+select:focus,
+textarea:focus,
 .slots label:focus-within {
-  outline: 2px solid #158473;
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green);
 }
 main section {
   margin: 32px 0 20px;
@@ -142,7 +162,11 @@ dialog {
 }
 .finder:focus-within {
   border-color: var(--green);
-  box-shadow: 0 0 0 3px #0c796818;
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+.finder
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus {
+  box-shadow: none;
 }
 .finder input {
   border: none;
@@ -668,9 +692,6 @@ header .import-json:active:not(:disabled),
 header .export-json:active:not(:disabled) {
   background: #ffffff28;
 }
-header button:focus-visible {
-  outline-color: #8ce7d0;
-}
 header .restore {
   color: var(--ink);
 }
@@ -1036,9 +1057,6 @@ header .exchange footer {
 header .exchange footer button {
   min-width: 0;
   padding: 10px 12px;
-}
-header .restore button:focus-visible {
-  outline-color: var(--green);
 }
 
 .loft-stats {
