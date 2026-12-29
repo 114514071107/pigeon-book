@@ -54,10 +54,9 @@ import "./polish.css";
 import "./navigation.css";
 import { Bird, Network, Navigation, CircleDot } from "lucide-react";
 const sections = [
-  ["directory", "信鸽档案", Bird, "查询与鸽舍统计"],
+  ["directory", "信鸽档案", Bird, "鸽舍与足环库存"],
   ["breeding", "作育管理", Network, "配对与幼鸽登记"],
   ["flights", "训赛管理", Navigation, "训练与比赛成绩"],
-  ["rings", "足环管理", CircleDot, "批量入库与分配"],
 ];
 import { Directory, catalog } from "./Directory";
 function Portrait() {
@@ -396,7 +395,7 @@ function App({ notice, onRestored }) {
     else if (zoom) enlarge("");
     else if (modal) close();
     else if (b) go(null);
-    else if (manage !== "directory") setManage("directory");
+    else if (manage !== "directory") navigate("directory");
     else return false;
     return true;
   };
@@ -553,7 +552,10 @@ function App({ notice, onRestored }) {
     };
     const date = key === "born" || key === "date";
     return (
-      <label key={key} className={key === "notes" ? "wide" : ""}>
+      <label
+        key={key}
+        className={key === "notes" ? "wide" : date ? "date-field" : ""}
+      >
         {label}
         {must ? " *" : ""}
         {strict ? (
@@ -604,6 +606,14 @@ function App({ notice, onRestored }) {
       p,
     );
   }
+  const inArchive = manage === "directory" || manage === "rings";
+  const activeSection = inArchive ? "directory" : manage;
+  function navigate(key) {
+    if (manage === key) return;
+    setManage(key);
+    warn("");
+    window.scrollTo(0, 0);
+  }
   const first = slots.findIndex((_, i) => photos[i]);
   const cover = photos[first];
   async function original(i) {
@@ -650,19 +660,19 @@ function App({ notice, onRestored }) {
       </header>
       <main className={!b && book.rev ? "workspace" : ""}>
         {!b && !!book.rev && (
-          <nav aria-label="主要功能" className="workspace-nav">
+          <nav
+            aria-label="主要功能"
+            className="workspace-nav"
+            style={{
+              "--index": sections.findIndex(([key]) => key === activeSection),
+            }}
+          >
             {sections.map(([key, title, Icon, hint]) => (
               <button
                 key={key}
                 aria-label={title}
-                aria-pressed={manage === key}
-                onClick={() => {
-                  if (manage !== key) {
-                    setManage(key);
-                    warn("");
-                    window.scrollTo(0, 0);
-                  }
-                }}
+                aria-pressed={activeSection === key}
+                onClick={() => navigate(key)}
               >
                 <Icon aria-hidden="true" />
                 <span>
@@ -683,317 +693,345 @@ function App({ notice, onRestored }) {
             <Safety births={births} rev={book.rev} onRestored={onRestored} />
           )}
           {!modal && err && <p role="alert">{err}</p>}
-          {!b && manage === "rings" ? (
-            <Rings
-              rows={rows}
-              next={next}
-              busy={busy}
-              save={save}
-              onSelect={chooseBird}
-            />
-          ) : !b && manage === "flights" ? (
-            <Flights
-              view={flightView}
-              setView={setFlightView}
-              rows={rows}
-              birds={birds}
-              lofts={lofts}
-              busy={busy}
-              save={save}
-              onSelect={(value) => {
-                chooseBird(value);
-                switchTab(3);
-              }}
-            />
-          ) : !b && manage === "breeding" ? (
-            <Breeding
-              births={births}
-              directory={directory}
-              state={breedingFilters}
-              change={(next) => {
-                if (
-                  next.page !== breedingFilters.page &&
-                  next.query === breedingFilters.query
-                )
-                  window.scrollTo(0, 0);
-                setBreedingFilters(next);
-              }}
-              onSelect={chooseBird}
-              onAddBird={addBird}
-              onEdit={(item) => {
-                setOwnerId(item?.owner.id || null);
-                open(
-                  "作育",
-                  item?.event || { date: today() },
-                  "",
-                  item?.index ?? -1,
-                );
-              }}
-              onChild={({ owner, key }) => registerChild(owner, key)}
-            />
-          ) : !b ? (
-            <Directory
-              catalog={directory}
-              filters={filters}
-              filter={filter}
-              ready={!!book.rev}
-              onAdd={addBird}
-              onSelect={chooseBird}
-              Portrait={Portrait}
-            />
-          ) : (
-            <>
-              <section className="headline">
-                <button onClick={() => go(null)}>
-                  <ArrowLeft />
-                  返回
-                </button>
-                <h2>
-                  {isYoung && <small className="chick">幼鸽详情</small>}
-                  {b.name && <span className="bird-name">{b.name}</span>}
-                  <span className="bird-number">{number(b)}</span>
-                </h2>
-                <button
-                  className="primary"
-                  onClick={() =>
-                    open("档案", {
-                      ...b,
-                      stage: stageOf(b),
-                      country: b.country || "中国",
-                      sex: b.sex || "未定",
-                    })
-                  }
-                >
-                  <Pencil />
-                  修改信息
-                </button>
-              </section>
-              <article>
-                <div className="switch" style={{ "--tab": tab }}>
-                  {tabs.map((t, i) => (
-                    <button
-                      key={t}
-                      aria-pressed={tab === i}
-                      className={i === tab ? "active" : ""}
-                      onClick={() => {
-                        switchTab(i);
-                        warn("");
-                      }}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-                {tab === 0 ? (
-                  <div className="info">
-                    <div>
-                      {cover ? (
-                        <button
-                          className="cover"
-                          onClick={() => original(first)}
-                        >
-                          <img alt="查看大图" src={cover} />
-                        </button>
-                      ) : (
-                        <aside>
-                          <Portrait />
-                        </aside>
-                      )}
-                      <div className="thumbs">
-                        {slots.map(
-                          (s, i) =>
-                            photos[i] && (
-                              <button key={s} onClick={() => original(i)}>
-                                <img src={photos[i]} />
-                                {s}
-                              </button>
-                            ),
-                        )}
-                      </div>
-                      <div className="growth">
-                        {isYoung && (
-                          <button
-                            className="primary"
-                            onClick={() =>
-                              open("成长状态", {
-                                action: ["丢失", "死亡"].includes(b.status)
-                                  ? b.status
-                                  : "幼鸽",
-                              })
-                            }
-                          >
-                            幼鸽状态 <ChevronRight />
-                          </button>
-                        )}
-                        <button
-                          className="state"
-                          onClick={() => open("状态", { status: b.status })}
-                        >
-                          状态 · {b.status} <ChevronRight />
-                        </button>
-                      </div>
-                      {(isYoung || origin) && (
-                        <button
-                          className="link"
-                          onClick={() => open("查看作育记录", {})}
-                        >
-                          查看作育记录 <ChevronRight />
-                        </button>
-                      )}
-                    </div>
-                    <dl>
-                      <dt>成长阶段</dt>
-                      <dd>{stageOf(b)}</dd>
-                      {Object.entries(titles).map(([k, title]) => (
-                        <React.Fragment key={k}>
-                          <dt>{title}</dt>
-                          <dd>
-                            {k === "loft" ? (
-                              <button
-                                className="link"
-                                onClick={() => open("鸽舍", { loft: b.loft })}
-                              >
-                                {b.loft || "添加鸽舍"} <Pencil />
-                              </button>
-                            ) : (
-                              detail(rows, b, k) || "未填写"
-                            )}
-                          </dd>
-                        </React.Fragment>
-                      ))}
-                    </dl>
-                    <button className="danger" onClick={remove}>
-                      <Trash2 />
-                      删除档案
-                    </button>
-                  </div>
-                ) : tab === 1 ? (
-                  <div className="pane" key={tab}>
-                    <section>
-                      <h2>三代血统</h2>
+          {!b && !!book.rev && inArchive && (
+            <div
+              className="archive-switch"
+              role="group"
+              aria-label="档案分类"
+              style={{ "--index": manage === "rings" ? 1 : 0 }}
+            >
+              <button
+                aria-pressed={manage === "directory"}
+                onClick={() => navigate("directory")}
+              >
+                <Bird aria-hidden="true" />
+                信鸽列表
+              </button>
+              <button
+                aria-pressed={manage === "rings"}
+                onClick={() => navigate("rings")}
+              >
+                <CircleDot aria-hidden="true" />
+                足环管理
+              </button>
+            </div>
+          )}
+          <div className="page-content" key={b ? "detail" : manage}>
+            {!b && manage === "rings" ? (
+              <Rings
+                rows={rows}
+                next={next}
+                busy={busy}
+                save={save}
+                onSelect={chooseBird}
+              />
+            ) : !b && manage === "flights" ? (
+              <Flights
+                view={flightView}
+                setView={setFlightView}
+                rows={rows}
+                birds={birds}
+                lofts={lofts}
+                busy={busy}
+                save={save}
+                onSelect={(value) => {
+                  chooseBird(value);
+                  switchTab(3);
+                }}
+              />
+            ) : !b && manage === "breeding" ? (
+              <Breeding
+                births={births}
+                directory={directory}
+                state={breedingFilters}
+                change={(next) => {
+                  if (
+                    next.page !== breedingFilters.page &&
+                    next.query === breedingFilters.query
+                  )
+                    window.scrollTo(0, 0);
+                  setBreedingFilters(next);
+                }}
+                onSelect={chooseBird}
+                onAddBird={addBird}
+                onEdit={(item) => {
+                  setOwnerId(item?.owner.id || null);
+                  open(
+                    "作育",
+                    item?.event || { date: today() },
+                    "",
+                    item?.index ?? -1,
+                  );
+                }}
+                onChild={({ owner, key }) => registerChild(owner, key)}
+              />
+            ) : !b ? (
+              <Directory
+                catalog={directory}
+                filters={filters}
+                filter={filter}
+                ready={!!book.rev}
+                onAdd={addBird}
+                onSelect={chooseBird}
+                Portrait={Portrait}
+              />
+            ) : (
+              <>
+                <section className="headline">
+                  <button onClick={() => go(null)}>
+                    <ArrowLeft />
+                    返回
+                  </button>
+                  <h2>
+                    {isYoung && <small className="chick">幼鸽详情</small>}
+                    {b.name && <span className="bird-name">{b.name}</span>}
+                    <span className="bird-number">{number(b)}</span>
+                  </h2>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      open("档案", {
+                        ...b,
+                        stage: stageOf(b),
+                        country: b.country || "中国",
+                        sex: b.sex || "未定",
+                      })
+                    }
+                  >
+                    <Pencil />
+                    修改信息
+                  </button>
+                </section>
+                <article>
+                  <div className="switch" style={{ "--tab": tab }}>
+                    {tabs.map((t, i) => (
                       <button
-                        className="primary"
-                        onClick={() => pedigree(rows, b)}
+                        key={t}
+                        aria-pressed={tab === i}
+                        className={i === tab ? "active" : ""}
+                        onClick={() => {
+                          switchTab(i);
+                          warn("");
+                        }}
                       >
-                        <Download />
-                        生成血统书
+                        {t}
                       </button>
-                    </section>
-                    <p>点选位置可添加或修改血统</p>
-                    <Compare
-                      key={b.id}
-                      bird={b}
-                      birds={birds}
-                      rows={rows}
-                      rev={book.rev}
-                    />
-                    <div className="tree">
-                      {paths.map((p, i) => {
-                        const r = parent(rows, b, p),
-                          raw = parent(rows, b, p.slice(0, -1))?.[
-                            p.endsWith("f") ? "father" : "mother"
-                          ];
-                        const n = 2 ** (3 - p.length);
-                        return (
-                          <button
-                            key={p}
-                            onClick={() => ancestor(p)}
-                            style={{
-                              gridColumn: p.length,
-                              gridRow:
-                                1 +
-                                (i + 2 - 2 ** p.length) * n * 2 +
-                                "/ span " +
-                                2 * n,
-                            }}
-                          >
-                            <small>{branches[i]}</small>
-                            {r && !r.stub ? caption(r) : raw || "＋ 添加"}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    ))}
                   </div>
-                ) : (
-                  <div className="pane" key={tab}>
-                    <section>
-                      <h2>{kind}记录</h2>
-                      <button
-                        className="primary"
-                        onClick={() =>
-                          open(kind, {
-                            date: today(),
-                            ...(tab === 3 ? { type: "训练" } : {}),
-                          })
-                        }
-                      >
-                        <Plus />
-                        添加{kind}
-                      </button>
-                    </section>
-                    {!events.length ? (
-                      <aside>
-                        <Portrait />
-                        <p>还没有{kind}记录</p>
-                      </aside>
-                    ) : (
-                      events.map((ev, i) => (
-                        <div key={i}>
+                  {tab === 0 ? (
+                    <div className="info">
+                      <div>
+                        {cover ? (
                           <button
-                            className="entry"
-                            onClick={() => open(kind, ev, "", i)}
+                            className="cover"
+                            onClick={() => original(first)}
                           >
-                            <strong>
-                              {ev.date} {ev.type} {ev.task} {ev.phase}
-                            </strong>
-                            <span>
-                              {Object.entries(eventFields[kind])
-                                .slice(tab === 3 ? 2 : 0)
-                                .filter(([k]) => k !== "date" && k !== "phase")
-                                .map(([k, t]) =>
-                                  k === "mate" && lookup.has(Number(ev.mateId))
-                                    ? t +
-                                      " " +
-                                      caption(lookup.get(Number(ev.mateId)))
-                                    : ev[k]
-                                      ? t + " " + ev[k]
-                                      : "",
-                                )
-                                .concat(tab === 3 ? speed(ev) : "")
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </span>
-                            <ChevronRight />
+                            <img alt="查看大图" src={cover} />
                           </button>
-                          {tab === 2 && (
-                            <div className="growth">
-                              {linkedChildren(i).map((child) => (
-                                <button
-                                  key={child.id}
-                                  className="link"
-                                  onClick={() => go(child.id)}
-                                >
-                                  {caption(child)}
+                        ) : (
+                          <aside>
+                            <Portrait />
+                          </aside>
+                        )}
+                        <div className="thumbs">
+                          {slots.map(
+                            (s, i) =>
+                              photos[i] && (
+                                <button key={s} onClick={() => original(i)}>
+                                  <img src={photos[i]} />
+                                  {s}
                                 </button>
-                              ))}
-                              <button
-                                className="link"
-                                onClick={() =>
-                                  registerChild(b, originKey(b, ev, i))
-                                }
-                              >
-                                ＋ 登记幼鸽
-                              </button>
-                            </div>
+                              ),
                           )}
                         </div>
-                      ))
-                    )}
-                  </div>
-                )}
-              </article>
-            </>
-          )}
+                        <div className="growth">
+                          {isYoung && (
+                            <button
+                              className="primary"
+                              onClick={() =>
+                                open("成长状态", {
+                                  action: ["丢失", "死亡"].includes(b.status)
+                                    ? b.status
+                                    : "幼鸽",
+                                })
+                              }
+                            >
+                              幼鸽状态 <ChevronRight />
+                            </button>
+                          )}
+                          <button
+                            className="state"
+                            onClick={() => open("状态", { status: b.status })}
+                          >
+                            状态 · {b.status} <ChevronRight />
+                          </button>
+                        </div>
+                        {(isYoung || origin) && (
+                          <button
+                            className="link"
+                            onClick={() => open("查看作育记录", {})}
+                          >
+                            查看作育记录 <ChevronRight />
+                          </button>
+                        )}
+                      </div>
+                      <dl>
+                        <dt>成长阶段</dt>
+                        <dd>{stageOf(b)}</dd>
+                        {Object.entries(titles).map(([k, title]) => (
+                          <React.Fragment key={k}>
+                            <dt>{title}</dt>
+                            <dd>
+                              {k === "loft" ? (
+                                <button
+                                  className="link"
+                                  onClick={() => open("鸽舍", { loft: b.loft })}
+                                >
+                                  {b.loft || "添加鸽舍"} <Pencil />
+                                </button>
+                              ) : (
+                                detail(rows, b, k) || "未填写"
+                              )}
+                            </dd>
+                          </React.Fragment>
+                        ))}
+                      </dl>
+                      <button className="danger" onClick={remove}>
+                        <Trash2 />
+                        删除档案
+                      </button>
+                    </div>
+                  ) : tab === 1 ? (
+                    <div className="pane" key={tab}>
+                      <section>
+                        <h2>三代血统</h2>
+                        <button
+                          className="primary"
+                          onClick={() => pedigree(rows, b)}
+                        >
+                          <Download />
+                          生成血统书
+                        </button>
+                      </section>
+                      <p>点选位置可添加或修改血统</p>
+                      <Compare
+                        key={b.id}
+                        bird={b}
+                        birds={birds}
+                        rows={rows}
+                        rev={book.rev}
+                      />
+                      <div className="tree">
+                        {paths.map((p, i) => {
+                          const r = parent(rows, b, p),
+                            raw = parent(rows, b, p.slice(0, -1))?.[
+                              p.endsWith("f") ? "father" : "mother"
+                            ];
+                          const n = 2 ** (3 - p.length);
+                          return (
+                            <button
+                              key={p}
+                              onClick={() => ancestor(p)}
+                              style={{
+                                gridColumn: p.length,
+                                gridRow:
+                                  1 +
+                                  (i + 2 - 2 ** p.length) * n * 2 +
+                                  "/ span " +
+                                  2 * n,
+                              }}
+                            >
+                              <small>{branches[i]}</small>
+                              {r && !r.stub ? caption(r) : raw || "＋ 添加"}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pane" key={tab}>
+                      <section>
+                        <h2>{kind}记录</h2>
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            open(kind, {
+                              date: today(),
+                              ...(tab === 3 ? { type: "训练" } : {}),
+                            })
+                          }
+                        >
+                          <Plus />
+                          添加{kind}
+                        </button>
+                      </section>
+                      {!events.length ? (
+                        <aside>
+                          <Portrait />
+                          <p>还没有{kind}记录</p>
+                        </aside>
+                      ) : (
+                        events.map((ev, i) => (
+                          <div key={i}>
+                            <button
+                              className="entry"
+                              onClick={() => open(kind, ev, "", i)}
+                            >
+                              <strong>
+                                {ev.date} {ev.type} {ev.task} {ev.phase}
+                              </strong>
+                              <span>
+                                {Object.entries(eventFields[kind])
+                                  .slice(tab === 3 ? 2 : 0)
+                                  .filter(
+                                    ([k]) => k !== "date" && k !== "phase",
+                                  )
+                                  .map(([k, t]) =>
+                                    k === "mate" &&
+                                    lookup.has(Number(ev.mateId))
+                                      ? t +
+                                        " " +
+                                        caption(lookup.get(Number(ev.mateId)))
+                                      : ev[k]
+                                        ? t + " " + ev[k]
+                                        : "",
+                                  )
+                                  .concat(tab === 3 ? speed(ev) : "")
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                              <ChevronRight />
+                            </button>
+                            {tab === 2 && (
+                              <div className="growth">
+                                {linkedChildren(i).map((child) => (
+                                  <button
+                                    key={child.id}
+                                    className="link"
+                                    onClick={() => go(child.id)}
+                                  >
+                                    {caption(child)}
+                                  </button>
+                                ))}
+                                <button
+                                  className="link"
+                                  onClick={() =>
+                                    registerChild(b, originKey(b, ev, i))
+                                  }
+                                >
+                                  ＋ 登记幼鸽
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </article>
+              </>
+            )}
+          </div>
         </div>
       </main>
       {modal && (

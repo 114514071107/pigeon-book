@@ -13,6 +13,7 @@ import org.json.*;
 
 public class MainActivity extends Activity {
   WebView view;
+  private boolean keyboardVisible;
   SQLiteDatabase db;
   Protection backups;
   String selectedBackup;
@@ -137,8 +138,13 @@ public class MainActivity extends Activity {
           }
         });
     view.addJavascriptInterface(new Store(), "PigeonStore");
-    if (android.os.Build.VERSION.SDK_INT >= 35)
-      view.setOnApplyWindowInsetsListener(
+    // Keep Chromium’s layout viewport inside the system bars and IME.
+    android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+    frame.addView(view);
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      getWindow().setDecorFitsSystemWindows(false);
+      frame.setBackgroundColor(0xff103e40);
+      frame.setOnApplyWindowInsetsListener(
           (v, w) -> {
             android.graphics.Insets i =
                 w.getInsets(
@@ -146,9 +152,16 @@ public class MainActivity extends Activity {
                         | android.view.WindowInsets.Type.displayCutout()
                         | android.view.WindowInsets.Type.ime());
             v.setPadding(i.left, i.top, i.right, i.bottom);
-            return w;
+            boolean visible = w.isVisible(android.view.WindowInsets.Type.ime());
+            if (visible != keyboardVisible) {
+              keyboardVisible = visible;
+              view.evaluateJavascript(
+                  "document.documentElement.classList.toggle('ime-visible'," + visible + ")", null);
+            }
+            return android.view.WindowInsets.CONSUMED;
           });
-    setContentView(view);
+    }
+    setContentView(frame);
     view.loadUrl("https://app.local/index.html");
   }
 

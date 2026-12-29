@@ -32,6 +32,28 @@ async function check(url) {
   };
   try {
     await page.goto(url + "/");
+    await page.locator(".workspace-nav").waitFor();
+    assert.equal(await page.locator(".workspace-nav button").count(), 3);
+    await click("足环管理");
+    await page.locator(".inventory").waitFor();
+    assert.equal(await page.evaluate(() => window.goBack()), true);
+    await click("添加信鸽");
+    for (const width of [320, 380, 381, 412]) {
+      await page.setViewportSize({ width, height: 480 });
+      assert.ok(
+        await page.locator("dialog[open]").evaluate((dialog) => {
+          const date = dialog.querySelector('[name="born"]');
+          return (
+            dialog.scrollWidth <= dialog.clientWidth &&
+            date.clientWidth >= 200 &&
+            date.scrollWidth <= date.clientWidth
+          );
+        }),
+        "narrow form " + width,
+      );
+    }
+    await click("取消");
+    await page.setViewportSize({ width: 375, height: 720 });
     await create("A");
     await click("返回");
     await page.locator(".loft-stats summary").click();

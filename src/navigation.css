@@ -45,8 +45,10 @@
   border-radius: 12px;
   font-weight: 600;
 }
-.workspace-nav button:hover {
-  background: #e8f0ed;
+@media (hover: hover) and (pointer: fine) {
+  .workspace-nav button:hover {
+    background: #e8f0ed;
+  }
 }
 .workspace-nav button[aria-pressed="true"] {
   background: #d9eee6;
@@ -204,7 +206,7 @@
     z-index: 8;
     background: white;
     border-top: 1px solid #d8e6e1;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
     margin: 0;
     padding: 4px 0 calc(5px + env(safe-area-inset-bottom));
@@ -222,19 +224,20 @@
     display: none;
   }
   .workspace-nav button[aria-pressed="true"] {
-    background: white;
+    background: transparent;
     color: #006c59;
   }
-  .workspace-nav button[aria-pressed="true"]:before {
+  .workspace-nav::before {
     position: absolute;
     content: "";
-    top: 1px;
-    left: 50%;
-    margin-left: -24px;
-    width: 48px;
+    top: 5px;
+    left: 0;
+    width: calc(100% / 3);
+    transform: translateX(calc(var(--index) * 100%));
+    pointer-events: none;
     height: 31px;
+    clip-path: inset(0 calc(50% - 28px) round 18px);
     background: #d6f0e5;
-    border-radius: 18px;
   }
   .workspace-nav button svg {
     position: relative;
@@ -293,16 +296,170 @@
     flex-wrap: wrap;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .workspace-nav button[aria-pressed="true"] svg {
-    animation: lift-in 0.18s ease-out;
+
+.archive-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 14px;
+  width: min(100%, 340px);
+  background: #e3eeeb;
+  padding: 4px;
+  border-radius: 14px;
+}
+.archive-switch::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  bottom: 4px;
+  width: calc(50% - 4px);
+  background: white;
+  border-radius: 10px;
+  box-shadow: 0 1px 4px #1238311a;
+  transform: translateX(calc(var(--index) * 100%));
+}
+.archive-switch button {
+  position: relative;
+  padding: 0 4px;
+  min-height: 40px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: #526965;
+}
+.archive-switch button[aria-pressed="true"] {
+  color: #05685a;
+}
+.archive-switch svg {
+  width: 17px;
+  height: 17px;
+}
+@media (hover: none) {
+  .workspace-nav button:not([aria-pressed="true"]):hover {
+    background: transparent;
   }
-  @keyframes lift-in {
+}
+@media (max-width: 939px) {
+  .workspace-nav button {
+    min-height: 60px;
+  }
+  .workspace-nav button svg {
+    position: absolute;
+    top: 6px;
+  }
+  .workspace-nav button span {
+    margin-top: 28px;
+    line-height: 18px;
+  }
+  .workspace-nav::before {
+    top: 6px;
+  }
+  .workspace-nav {
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  html {
+    scroll-padding-bottom: 90px;
+  }
+  .workspace .book-tabs button {
+    min-height: 42px;
+  }
+  .archive-switch {
+    width: 100%;
+  }
+  .ime-visible .workspace-nav {
+    display: none;
+  }
+  .ime-visible main.workspace {
+    padding-bottom: 16px;
+  }
+  html.ime-visible {
+    scroll-padding-bottom: 16px;
+  }
+  .welcome {
+    padding: 18px 12px;
+  }
+  .welcome > svg {
+    width: auto;
+    height: clamp(65px, 17vh, 140px);
+  }
+  .welcome h2 {
+    font-size: 21px;
+    margin-top: 6px;
+  }
+  .welcome p {
+    font-size: 14px;
+    margin: 8px 0;
+  }
+  .welcome button {
+    margin-top: 16px;
+  }
+  .archive-switch button {
+    gap: 0;
+  }
+  .archive-switch svg {
+    margin-right: 6px;
+  }
+}
+@media (max-height: 480px) and (max-width: 939px) {
+  .workspace-nav button {
+    min-height: 44px;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .workspace-nav button svg {
+    position: static;
+    width: 18px;
+    height: 18px;
+  }
+  .workspace-nav button span {
+    margin: 0;
+  }
+  .workspace-nav::before {
+    display: none;
+  }
+  .workspace-nav button[aria-pressed="true"] {
+    background: #d9eee6;
+  }
+}
+@media (max-width: 430px) {
+  .fields .date-field {
+    grid-column: 1 / -1;
+  }
+  .date-field input {
+    width: 100%;
+    min-width: 0;
+  }
+  .operations .op-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .archive-switch::before,
+  .workspace-nav::before {
+    transition: transform 225ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .page-content,
+  .flight-switch + .empty-flight {
+    animation: page-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes page-in {
     from {
-      transform: translateY(2px);
+      opacity: 0.48;
+      transform: translateY(4px);
     }
-    to {
-      transform: translateY(0);
-    }
+  }
+  button:not(:disabled) {
+    transition:
+      transform 190ms cubic-bezier(0.2, 1.45, 0.4, 1),
+      background-color 125ms,
+      color 125ms;
+  }
+  button:not(:disabled):active {
+    transform: scale(0.966);
+    transition-duration: 65ms;
+  }
+  button.row:not(:disabled):active {
+    transform: scale(0.989);
   }
 }
